@@ -145,6 +145,7 @@ python -m ruff check .
 
 See [docs/architecture.md](docs/architecture.md) for component and resume-flow details and
 [docs/troubleshooting.md](docs/troubleshooting.md) for common Windows issues.
+The normative product and technical requirements are defined in [SPEC.md](SPEC.md).
 
 ## Responsible use
 
