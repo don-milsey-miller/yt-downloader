@@ -9,7 +9,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from .config import Settings
+from .config import Settings, default_output_dir
 from .errors import AppError, ProcessingCancelled
 from .pipeline import Pipeline
 from .urls import collect_urls, read_url_file
@@ -26,7 +26,7 @@ class Application(tk.Tk):
         self.worker: threading.Thread | None = None
         self.output_path: Path | None = None
 
-        self.output_var = tk.StringVar(value=str((Path.cwd() / "downloads").resolve()))
+        self.output_var = tk.StringVar(value=str(default_output_dir()))
         self.model_var = tk.StringVar(value="small.en")
         self.status_var = tk.StringVar(value="Ready")
         self._build()

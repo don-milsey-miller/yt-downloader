@@ -59,6 +59,9 @@ Process one URL:
 yt-downloader "https://www.youtube.com/watch?v=VIDEO_ID"
 ```
 
+By default, output is saved under `%USERPROFILE%\Videos\yt_downloader`, a per-user folder that
+does not require administrator privileges. The GUI shows this location and allows it to be changed.
+
 Process multiple URLs:
 
 ```powershell
@@ -101,7 +104,7 @@ progress; an FFmpeg conversion already in progress is allowed to finish safely.
 For a video titled `Café Interview`, output resembles:
 
 ```text
-downloads/
+%USERPROFILE%/Videos/yt_downloader/
 └── café_interview_91b37e2a/
     ├── café_interview_video.mp4
     ├── café_interview_audio.mp3

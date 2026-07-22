@@ -1,5 +1,12 @@
 # Windows troubleshooting
 
+## Access is denied for the output directory
+
+The default output folder is `%USERPROFILE%\Videos\yt_downloader`, which is writable without
+administrator rights. Do not select protected locations such as `C:\Windows`, `C:\Program Files`,
+or their subdirectories. If an older running GUI shows `C:\Windows\System32\downloads`, close and
+restart it after updating the application, or use **Browse** to select a folder under your profile.
+
 ## `ffmpeg` or `ffprobe` is missing
 
 Both executables must be on `PATH`. Open a new PowerShell window after changing `PATH`, then run:
@@ -47,4 +54,3 @@ You can run commands without activating the environment:
 Unicode letters are retained. Punctuation and whitespace become underscores. Windows device names,
 trailing periods, and trailing spaces are avoided. Very long titles are shortened to keep output
 paths manageable.
-

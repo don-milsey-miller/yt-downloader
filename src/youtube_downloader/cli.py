@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .config import Settings
+from .config import Settings, default_output_dir
 from .errors import AppError, ProcessingCancelled
 from .pipeline import Pipeline
 from .urls import collect_urls
@@ -23,8 +23,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("downloads"),
-        help="Output directory (default: ./downloads)",
+        default=default_output_dir(),
+        help="Output directory (default: %%USERPROFILE%%\\Videos\\yt_downloader)",
     )
     parser.add_argument(
         "--model",

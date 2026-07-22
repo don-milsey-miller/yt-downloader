@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+
+def default_output_dir() -> Path:
+    """Return a stable per-user media directory that does not require elevation."""
+    return Path.home() / "Videos" / "yt_downloader"
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Settings shared by the CLI, GUI, and processing pipeline."""
 
-    output_dir: Path = Path("downloads")
+    output_dir: Path = field(default_factory=default_output_dir)
     model_name: str = "small.en"
     max_height: int = 1080
     mp3_quality: int = 2

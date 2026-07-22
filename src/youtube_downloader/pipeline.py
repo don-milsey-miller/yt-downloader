@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 
 from .config import Settings
 from .downloader import Downloader
-from .errors import ProcessingCancelled
+from .errors import AppError, ProcessingCancelled
 from .media import create_mp3, media_duration, require_media_tools
 from .state import (
     JobPaths,
@@ -64,6 +65,7 @@ class Pipeline:
     def process(self, url: str) -> JobResult:
         url = validate_youtube_url(url)
         require_media_tools()
+        self._prepare_output_root()
         self._check_cancelled()
 
         self._emit(url, "Reading video metadata", None)
@@ -136,6 +138,17 @@ class Pipeline:
             transcript=paths.transcript,
             skipped_stages=tuple(skipped),
         )
+
+    def _prepare_output_root(self) -> None:
+        try:
+            self.settings.output_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryFile(dir=self.settings.output_dir):
+                pass
+        except OSError as exc:
+            raise AppError(
+                f"The output directory is not writable: '{self.settings.output_dir}'. "
+                "Choose a folder under your user profile; administrator rights are not required."
+            ) from exc
 
     def process_many(self, urls: Iterable[str]) -> list[JobResult]:
         return [self.process(url) for url in urls]
