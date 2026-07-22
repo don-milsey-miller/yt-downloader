@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
 from typing import Any
 
 from .errors import AppError, ProcessingCancelled
+from .logging_config import YtDlpLogAdapter, sanitize_message, sanitize_url
 from .media import ensure_mp4
 
 ProgressCallback = Callable[[str, float | None], None]
+logger = logging.getLogger(__name__)
 
 
 class Downloader:
@@ -26,19 +29,23 @@ class Downloader:
         return yt_dlp.YoutubeDL(options)
 
     def fetch_metadata(self, url: str) -> dict[str, Any]:
+        logger.info("event=metadata_start url=%s", sanitize_url(url))
         options = {
             "quiet": True,
-            "no_warnings": True,
+            "no_warnings": False,
             "noplaylist": True,
             "skip_download": True,
+            "logger": YtDlpLogAdapter(),
         }
         try:
             with self._youtube_dl(options) as ydl:
                 info = ydl.extract_info(url, download=False)
         except Exception as exc:
-            raise AppError(f"Could not read YouTube metadata: {exc}") from exc
+            detail = sanitize_message(str(exc))
+            raise AppError(f"Could not read YouTube metadata: {detail}") from None
         if not info or info.get("_type") == "playlist":
             raise AppError("The URL did not resolve to one YouTube video.")
+        logger.info("event=metadata_complete video_id=%s", info.get("id", "unknown"))
         return info
 
     def download(
@@ -76,7 +83,7 @@ class Downloader:
             "merge_output_format": "mp4",
             "noplaylist": True,
             "quiet": True,
-            "no_warnings": True,
+            "no_warnings": False,
             "continuedl": True,
             # Pipeline validation prevents replacing healthy output. If a final file is corrupt,
             # yt-dlp must be allowed to regenerate it while retaining resumable .part files.
@@ -85,6 +92,7 @@ class Downloader:
             "fragment_retries": 5,
             "concurrent_fragment_downloads": 4,
             "progress_hooks": [progress_hook],
+            "logger": YtDlpLogAdapter(),
         }
         try:
             with self._youtube_dl(options) as ydl:
@@ -93,7 +101,8 @@ class Downloader:
         except ProcessingCancelled:
             raise
         except Exception as exc:
-            raise AppError(f"Video download failed: {exc}") from exc
+            detail = sanitize_message(str(exc))
+            raise AppError(f"Video download failed: {detail}") from None
 
         if destination.is_file():
             return destination

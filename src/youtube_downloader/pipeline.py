@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import tempfile
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +14,7 @@ from typing import Any
 from .config import Settings
 from .downloader import Downloader
 from .errors import AppError, ProcessingCancelled
+from .logging_config import sanitize_url
 from .media import create_mp3, media_duration, require_media_tools
 from .state import (
     JobPaths,
@@ -25,6 +28,7 @@ from .transcriber import Transcriber
 from .urls import validate_youtube_url
 
 ProgressCallback = Callable[[str, str, float | None], None]
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +68,9 @@ class Pipeline:
 
     def process(self, url: str) -> JobResult:
         url = validate_youtube_url(url)
+        safe_url = sanitize_url(url)
+        job_started = time.perf_counter()
+        logger.info("event=job_start url=%s", safe_url)
         require_media_tools()
         self._prepare_output_root()
         self._check_cancelled()
@@ -83,7 +90,10 @@ class Pipeline:
             if not state.stage_complete("video"):
                 state.mark_complete("video", duration_seconds=media_duration(paths.video))
             self._emit(url, "Skipping completed video", 1.0)
+            logger.info("event=stage_skip stage=video video_id=%s", info.get("id", "unknown"))
         else:
+            stage_started = time.perf_counter()
+            logger.info("event=stage_start stage=video video_id=%s", info.get("id", "unknown"))
             state.mark_incomplete("video")
             self.downloader.download(
                 url,
@@ -93,6 +103,11 @@ class Pipeline:
             )
             state.mark_complete("video", duration_seconds=media_duration(paths.video))
             self._emit(url, "Video complete", 1.0)
+            logger.info(
+                "event=stage_complete stage=video video_id=%s elapsed_seconds=%.3f",
+                info.get("id", "unknown"),
+                time.perf_counter() - stage_started,
+            )
 
         self._check_cancelled()
         if valid_audio(paths.audio, paths.video):
@@ -100,12 +115,20 @@ class Pipeline:
             if not state.stage_complete("audio"):
                 state.mark_complete("audio", duration_seconds=media_duration(paths.audio))
             self._emit(url, "Skipping completed audio", 1.0)
+            logger.info("event=stage_skip stage=audio video_id=%s", info.get("id", "unknown"))
         else:
+            stage_started = time.perf_counter()
+            logger.info("event=stage_start stage=audio video_id=%s", info.get("id", "unknown"))
             state.mark_incomplete("audio")
             self._emit(url, "Extracting MP3 audio", None)
             create_mp3(paths.video, paths.audio, self.settings.mp3_quality)
             state.mark_complete("audio", duration_seconds=media_duration(paths.audio))
             self._emit(url, "Audio complete", 1.0)
+            logger.info(
+                "event=stage_complete stage=audio video_id=%s elapsed_seconds=%.3f",
+                info.get("id", "unknown"),
+                time.perf_counter() - stage_started,
+            )
 
         self._check_cancelled()
         transcription_matches = (
@@ -115,7 +138,18 @@ class Pipeline:
         if valid_transcript(paths.transcript) and transcription_matches:
             skipped.append("transcript")
             self._emit(url, "Skipping completed transcript", 1.0)
+            logger.info(
+                "event=stage_skip stage=transcript video_id=%s model=%s",
+                info.get("id", "unknown"),
+                self.settings.model_name,
+            )
         else:
+            stage_started = time.perf_counter()
+            logger.info(
+                "event=stage_start stage=transcript video_id=%s model=%s",
+                info.get("id", "unknown"),
+                self.settings.model_name,
+            )
             state.mark_incomplete("transcript")
             self.transcriber.transcribe(
                 paths.audio,
@@ -129,8 +163,14 @@ class Pipeline:
                 language="en",
             )
             self._emit(url, "Transcript complete", 1.0)
+            logger.info(
+                "event=stage_complete stage=transcript video_id=%s model=%s elapsed_seconds=%.3f",
+                info.get("id", "unknown"),
+                self.settings.model_name,
+                time.perf_counter() - stage_started,
+            )
 
-        return JobResult(
+        result = JobResult(
             url=url,
             directory=paths.directory,
             video=paths.video,
@@ -138,6 +178,14 @@ class Pipeline:
             transcript=paths.transcript,
             skipped_stages=tuple(skipped),
         )
+        logger.info(
+            "event=job_complete url=%s video_id=%s elapsed_seconds=%.3f skipped=%s",
+            safe_url,
+            info.get("id", "unknown"),
+            time.perf_counter() - job_started,
+            ",".join(skipped) or "none",
+        )
+        return result
 
     def _prepare_output_root(self) -> None:
         try:
@@ -145,6 +193,7 @@ class Pipeline:
             with tempfile.TemporaryFile(dir=self.settings.output_dir):
                 pass
         except OSError as exc:
+            logger.exception("event=output_directory_unwritable path=%s", self.settings.output_dir)
             raise AppError(
                 f"The output directory is not writable: '{self.settings.output_dir}'. "
                 "Choose a folder under your user profile; administrator rights are not required."

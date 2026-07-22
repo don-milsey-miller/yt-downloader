@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import queue
+import shutil
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -11,6 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .config import Settings, default_output_dir
 from .errors import AppError, ProcessingCancelled
+from .logging_config import active_log_path, configure_logging, flush_logs, sanitize_url
 from .pipeline import Pipeline
 from .urls import collect_urls, read_url_file
 
@@ -25,6 +28,7 @@ class Application(tk.Tk):
         self.cancel_event = threading.Event()
         self.worker: threading.Thread | None = None
         self.output_path: Path | None = None
+        self.log_path = active_log_path()
 
         self.output_var = tk.StringVar(value=str(default_output_dir()))
         self.model_var = tk.StringVar(value="small.en")
@@ -83,6 +87,8 @@ class Application(tk.Tk):
             state=tk.DISABLED,
         )
         self.open_button.pack(side=tk.LEFT)
+        ttk.Button(controls, text="Open logs", command=self._open_logs).pack(side=tk.LEFT, padx=8)
+        ttk.Button(controls, text="Export log…", command=self._export_log).pack(side=tk.LEFT)
         ttk.Label(controls, textvariable=self.status_var).pack(side=tk.LEFT, padx=8)
 
         self.progress_bar = ttk.Progressbar(container, mode="determinate", maximum=100)
@@ -152,12 +158,17 @@ class Application(tk.Tk):
                 except ProcessingCancelled:
                     raise
                 except AppError as exc:
+                    logging.getLogger(__name__).exception(
+                        "event=job_failed url=%s", sanitize_url(url)
+                    )
                     failures.append((url, str(exc)))
                     self.events.put(("job_error", (url, str(exc))))
             self.events.put(("complete", (results, failures)))
         except ProcessingCancelled:
+            logging.getLogger(__name__).info("event=processing_cancelled")
             self.events.put(("cancelled", None))
         except Exception as exc:
+            logging.getLogger(__name__).exception("event=unexpected_gui_worker_error")
             self.events.put(("error", exc))
 
     def _cancel(self) -> None:
@@ -225,8 +236,30 @@ class Application(tk.Tk):
         if self.output_path and self.output_path.is_dir():
             os.startfile(self.output_path)  # type: ignore[attr-defined]
 
+    def _open_logs(self) -> None:
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        os.startfile(self.log_path.parent)  # type: ignore[attr-defined]
+
+    def _export_log(self) -> None:
+        selected = filedialog.asksaveasfilename(
+            title="Export diagnostic log",
+            defaultextension=".log",
+            initialfile=self.log_path.name,
+            filetypes=(("Log files", "*.log"), ("Text files", "*.txt"), ("All files", "*.*")),
+        )
+        if not selected:
+            return
+        try:
+            flush_logs()
+            shutil.copy2(self.log_path, selected)
+        except OSError as exc:
+            messagebox.showerror("Could not export log", str(exc), parent=self)
+            return
+        self._append_log(f"Exported log: {selected}")
+
 
 def main() -> None:
+    configure_logging()
     Application().mainloop()
 
 

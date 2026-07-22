@@ -1,5 +1,18 @@
 # Windows troubleshooting
 
+## Finding diagnostic logs
+
+Persistent logs are stored in:
+
+```text
+%LOCALAPPDATA%\yt_downloader\logs
+```
+
+Use **Open logs** in the GUI to open this folder or **Export log…** to copy the active log for
+review. The active file is `yt_downloader.log`; numbered files are older rotations. Logs include
+local paths and video identifiers, but YouTube tracking/query parameters are removed. Review a log
+before sharing it if local usernames or paths are sensitive.
+
 ## Access is denied for the output directory
 
 The default output folder is `%USERPROFILE%\Videos\yt_downloader`, which is writable without

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 
 from . import __version__
 from .config import Settings, default_output_dir
 from .errors import AppError, ProcessingCancelled
+from .logging_config import configure_logging, sanitize_url
 from .pipeline import Pipeline
 from .urls import collect_urls
 
@@ -43,6 +45,8 @@ def _progress(url: str, message: str, ratio: float | None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    log_path = configure_logging()
+    logger = logging.getLogger(__name__)
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.gui:
@@ -66,12 +70,16 @@ def main(argv: list[str] | None = None) -> int:
                 raise
             except AppError as exc:
                 failures.append((url, str(exc)))
+                logger.exception("event=job_failed url=%s", sanitize_url(url))
                 print(f"Error [{url}]: {exc}", file=sys.stderr)
     except ProcessingCancelled:
+        logger.info("event=processing_cancelled")
         print("Processing cancelled.", file=sys.stderr)
         return 130
     except AppError as exc:
+        logger.exception("event=application_error")
         print(f"Error: {exc}", file=sys.stderr)
+        print(f"Log: {log_path}", file=sys.stderr)
         return 1
 
     print("\nCompleted:")
@@ -80,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {result.directory}{skipped}")
     if failures:
         print(f"\nFailed: {len(failures)} of {len(urls)} job(s).", file=sys.stderr)
+        print(f"Log: {log_path}", file=sys.stderr)
         return 1
     return 0
 

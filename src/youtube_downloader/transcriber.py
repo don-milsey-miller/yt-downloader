@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
@@ -9,6 +11,7 @@ from threading import Event
 from .errors import AppError, ProcessingCancelled
 
 TranscriptionProgress = Callable[[str, float | None], None]
+logger = logging.getLogger(__name__)
 
 
 class Transcriber:
@@ -21,6 +24,13 @@ class Transcriber:
     def _load_model(self):
         if self._model is not None:
             return self._model
+        started = time.perf_counter()
+        logger.info(
+            "event=model_load_start model=%s device=%s compute_type=%s",
+            self.model_name,
+            self.device,
+            self.compute_type,
+        )
         try:
             from faster_whisper import WhisperModel
         except ImportError as exc:
@@ -34,9 +44,15 @@ class Transcriber:
                 compute_type=self.compute_type,
             )
         except Exception as exc:
+            logger.exception("event=model_load_failed model=%s", self.model_name)
             raise AppError(
                 f"Could not load transcription model '{self.model_name}': {exc}"
             ) from exc
+        logger.info(
+            "event=model_load_complete model=%s elapsed_seconds=%.3f",
+            self.model_name,
+            time.perf_counter() - started,
+        )
         return self._model
 
     def transcribe(
@@ -49,6 +65,8 @@ class Transcriber:
         if progress:
             progress(f"Loading {self.model_name} model", None)
         model = self._load_model()
+        started = time.perf_counter()
+        logger.info("event=transcription_start model=%s", self.model_name)
         try:
             segments, info = model.transcribe(
                 str(audio_path),
@@ -59,6 +77,7 @@ class Transcriber:
             )
             duration = float(getattr(info, "duration", 0) or 0)
             text_segments: list[str] = []
+            last_logged_percent = -10
             for segment in segments:
                 if cancel_event and cancel_event.is_set():
                     raise ProcessingCancelled("Processing cancelled.")
@@ -68,9 +87,19 @@ class Transcriber:
                 if progress:
                     ratio = min(float(segment.end) / duration, 1.0) if duration else None
                     progress("Transcribing audio", ratio)
+                    if ratio is not None:
+                        percent = int(ratio * 10) * 10
+                        if percent >= last_logged_percent + 10:
+                            logger.debug(
+                                "event=transcription_progress model=%s percent=%s",
+                                self.model_name,
+                                min(percent, 100),
+                            )
+                            last_logged_percent = percent
         except ProcessingCancelled:
             raise
         except Exception as exc:
+            logger.exception("event=transcription_failed model=%s", self.model_name)
             raise AppError(f"Transcription failed: {exc}") from exc
 
         paragraphs = _paragraphs(text_segments)
@@ -79,6 +108,13 @@ class Transcriber:
         temporary = transcript_path.with_suffix(".temporary.txt")
         temporary.write_text("\n\n".join(paragraphs) + "\n", encoding="utf-8")
         temporary.replace(transcript_path)
+        logger.info(
+            "event=transcription_complete model=%s segments=%s paragraphs=%s elapsed_seconds=%.3f",
+            self.model_name,
+            len(text_segments),
+            len(paragraphs),
+            time.perf_counter() - started,
+        )
         return transcript_path
 
 

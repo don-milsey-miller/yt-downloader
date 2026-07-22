@@ -123,6 +123,19 @@ creates a new transcript with the selected model.
 When processing multiple URLs, a failure is reported for that job and the remaining URLs continue.
 The CLI returns a nonzero exit code if any job fails.
 
+## Diagnostic logs
+
+The application writes UTF-8 diagnostic logs without requiring administrator privileges:
+
+```text
+%LOCALAPPDATA%\yt_downloader\logs\yt_downloader.log
+```
+
+Logs rotate at 5 MB with five backups. They record application versions, stage timing, skips,
+model loading, transcription progress, yt-dlp warnings, FFmpeg failures, and unexpected exception
+tracebacks. Tracking and sharing parameters are removed from logged YouTube URLs. The GUI provides
+**Open logs** and **Export log…** buttons; CLI failures also print the log location.
+
 ## Development
 
 ```powershell

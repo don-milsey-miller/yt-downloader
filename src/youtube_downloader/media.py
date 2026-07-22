@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
 from pathlib import Path
 
 from .errors import AppError, DependencyError
+
+logger = logging.getLogger(__name__)
 
 
 def _startup_info() -> subprocess.STARTUPINFO | None:
@@ -29,6 +32,7 @@ def require_media_tools() -> None:
 
 
 def run_media_command(arguments: list[str], description: str) -> None:
+    logger.info("event=ffmpeg_start operation=%s", description)
     completed = subprocess.run(
         arguments,
         check=False,
@@ -41,7 +45,14 @@ def run_media_command(arguments: list[str], description: str) -> None:
     if completed.returncode:
         detail = completed.stderr.strip().splitlines()
         tail = "\n".join(detail[-12:])
+        logger.error(
+            "event=ffmpeg_failed operation=%s return_code=%s stderr=%s",
+            description,
+            completed.returncode,
+            tail,
+        )
         raise AppError(f"{description} failed.\n{tail}")
+    logger.info("event=ffmpeg_complete operation=%s", description)
 
 
 def media_duration(path: Path) -> float | None:
@@ -101,6 +112,7 @@ def ensure_mp4(source: Path, destination: Path) -> Path:
         startupinfo=_startup_info(),
     )
     if remux.returncode:
+        logger.warning("event=mp4_remux_failed action=transcode return_code=%s", remux.returncode)
         destination.unlink(missing_ok=True)
         run_media_command(
             [
@@ -132,6 +144,7 @@ def ensure_mp4(source: Path, destination: Path) -> Path:
         raise AppError(f"FFmpeg did not create a valid MP4 file: {destination}")
     if source.resolve() != destination.resolve():
         source.unlink(missing_ok=True)
+    logger.info("event=mp4_validated duration_seconds=%s", media_duration(destination))
     return destination
 
 
@@ -157,4 +170,5 @@ def create_mp3(video_path: Path, audio_path: Path, quality: int) -> Path:
         temporary_path.unlink(missing_ok=True)
         raise AppError(f"FFmpeg did not create a valid MP3 file: {audio_path}")
     temporary_path.replace(audio_path)
+    logger.info("event=mp3_validated duration_seconds=%s", media_duration(audio_path))
     return audio_path
