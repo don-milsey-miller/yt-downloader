@@ -1,0 +1,137 @@
+# yt-downloader
+
+A local Windows application that downloads authorized YouTube videos, creates MP3 audio files,
+and produces plain-text English transcripts with `faster-whisper`.
+
+The project provides both a command-line interface and a Tkinter desktop interface. Every URL is
+stored in its own Unicode-aware, snake-case directory, and completed stages are validated and
+skipped on later runs.
+
+## Features
+
+- Prefers the best available video at or below 1080p.
+- Falls back to the highest available quality when no suitable 1080p-or-lower stream exists.
+- Always produces an MP4, remuxing first and transcoding only when necessary.
+- Extracts a high-quality variable-bitrate MP3 with FFmpeg.
+- Transcribes English locally with `faster-whisper` and the `small.en` model.
+- Accepts one URL, multiple URL arguments, or a UTF-8 text file of URLs.
+- Includes a Windows desktop GUI.
+- Retains Unicode letters while creating snake-case, Windows-safe names.
+- Saves per-job metadata and resumes without repeating valid completed work.
+
+## Requirements
+
+- Windows 11 (the initial supported platform)
+- Python 3.11 or newer
+- [FFmpeg](https://ffmpeg.org/) with `ffmpeg` and `ffprobe` available on `PATH`
+- Internet access for YouTube downloads and the first model download
+- A supported JavaScript runtime for yt-dlp; Node.js is already suitable on the target workstation
+
+The default transcription configuration is CPU inference with INT8 quantization. NVIDIA CUDA is
+not required.
+
+## Installation
+
+Open PowerShell in the repository and create an isolated environment:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+```
+
+Confirm the external media tools are visible:
+
+```powershell
+ffmpeg -version
+ffprobe -version
+```
+
+The first transcription downloads the `small.en` model into the normal Hugging Face cache. Later
+runs reuse that local model.
+
+## Command-line usage
+
+Process one URL:
+
+```powershell
+yt-downloader "https://www.youtube.com/watch?v=VIDEO_ID"
+```
+
+Process multiple URLs:
+
+```powershell
+yt-downloader "URL_1" "URL_2" "URL_3"
+```
+
+Process a text file containing one URL per line:
+
+```powershell
+yt-downloader --url-file .\urls.txt
+```
+
+Blank lines and lines beginning with `#` in a URL file are ignored. Change the output location or
+select the larger English model with:
+
+```powershell
+yt-downloader --output-dir D:\youtube_downloads --model medium.en "URL"
+```
+
+Run `yt-downloader --help` for all options.
+
+## Desktop usage
+
+Start the desktop interface using either command:
+
+```powershell
+yt-downloader-gui
+```
+
+```powershell
+yt-downloader --gui
+```
+
+Paste one URL per line or import a `.txt` file, select the destination and transcription model,
+then choose **Start**. Cancellation takes effect between stages or while yt-dlp/Whisper reports
+progress; an FFmpeg conversion already in progress is allowed to finish safely.
+
+## Output layout
+
+For a video titled `Café Interview`, output resembles:
+
+```text
+downloads/
+└── café_interview_91b37e2a/
+    ├── café_interview_video.mp4
+    ├── café_interview_audio.mp3
+    ├── café_interview_transcript.txt
+    └── café_interview_metadata.json
+```
+
+The eight-character suffix is a stable URL fingerprint that prevents collisions between videos
+with the same title. The metadata file records source information, output names, completion times,
+durations, and the transcription model.
+
+On a rerun, the application checks the media container, duration, transcript contents, and model
+name before skipping work. Changing from `small.en` to `medium.en` reuses the video and MP3 but
+creates a new transcript with the selected model.
+
+When processing multiple URLs, a failure is reported for that job and the remaining URLs continue.
+The CLI returns a nonzero exit code if any job fails.
+
+## Development
+
+```powershell
+python -m pytest
+python -m ruff check .
+```
+
+See [docs/architecture.md](docs/architecture.md) for component and resume-flow details and
+[docs/troubleshooting.md](docs/troubleshooting.md) for common Windows issues.
+
+## Responsible use
+
+Use this project only for videos you own or are authorized to download and process. You are
+responsible for complying with YouTube's terms, copyright, privacy requirements, and applicable
+law. The application does not bypass DRM or access controls.

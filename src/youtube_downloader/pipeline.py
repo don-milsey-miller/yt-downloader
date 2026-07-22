@@ -1,0 +1,147 @@
+"""End-to-end orchestration shared by every user interface."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from threading import Event
+from typing import Any
+
+from .config import Settings
+from .downloader import Downloader
+from .errors import ProcessingCancelled
+from .media import create_mp3, media_duration, require_media_tools
+from .state import (
+    JobPaths,
+    JobState,
+    initial_state,
+    valid_audio,
+    valid_transcript,
+    valid_video,
+)
+from .transcriber import Transcriber
+from .urls import validate_youtube_url
+
+ProgressCallback = Callable[[str, str, float | None], None]
+
+
+@dataclass(frozen=True, slots=True)
+class JobResult:
+    url: str
+    directory: Path
+    video: Path
+    audio: Path
+    transcript: Path
+    skipped_stages: tuple[str, ...]
+
+
+class Pipeline:
+    def __init__(
+        self,
+        settings: Settings,
+        progress: ProgressCallback | None = None,
+        cancel_event: Event | None = None,
+    ) -> None:
+        self.settings = settings.normalized()
+        self.progress = progress
+        self.cancel_event = cancel_event or Event()
+        self.downloader = Downloader(max_height=self.settings.max_height)
+        self.transcriber = Transcriber(
+            model_name=self.settings.model_name,
+            device=self.settings.device,
+            compute_type=self.settings.compute_type,
+        )
+
+    def _emit(self, url: str, message: str, ratio: float | None = None) -> None:
+        if self.progress:
+            self.progress(url, message, ratio)
+
+    def _check_cancelled(self) -> None:
+        if self.cancel_event.is_set():
+            raise ProcessingCancelled("Processing cancelled.")
+
+    def process(self, url: str) -> JobResult:
+        url = validate_youtube_url(url)
+        require_media_tools()
+        self._check_cancelled()
+
+        self._emit(url, "Reading video metadata", None)
+        info = self.downloader.fetch_metadata(url)
+        title = str(info.get("title") or info.get("id") or "video")
+        paths = JobPaths.create(self.settings.output_dir, title, url)
+        paths.directory.mkdir(parents=True, exist_ok=True)
+        state = JobState(paths.metadata, initial_state(url, info, paths))
+        state.save()
+        skipped: list[str] = []
+
+        self._check_cancelled()
+        if valid_video(paths.video):
+            skipped.append("video")
+            if not state.stage_complete("video"):
+                state.mark_complete("video", duration_seconds=media_duration(paths.video))
+            self._emit(url, "Skipping completed video", 1.0)
+        else:
+            state.mark_incomplete("video")
+            self.downloader.download(
+                url,
+                paths.video,
+                progress=lambda message, ratio: self._emit(url, message, ratio),
+                cancel_event=self.cancel_event,
+            )
+            state.mark_complete("video", duration_seconds=media_duration(paths.video))
+            self._emit(url, "Video complete", 1.0)
+
+        self._check_cancelled()
+        if valid_audio(paths.audio, paths.video):
+            skipped.append("audio")
+            if not state.stage_complete("audio"):
+                state.mark_complete("audio", duration_seconds=media_duration(paths.audio))
+            self._emit(url, "Skipping completed audio", 1.0)
+        else:
+            state.mark_incomplete("audio")
+            self._emit(url, "Extracting MP3 audio", None)
+            create_mp3(paths.video, paths.audio, self.settings.mp3_quality)
+            state.mark_complete("audio", duration_seconds=media_duration(paths.audio))
+            self._emit(url, "Audio complete", 1.0)
+
+        self._check_cancelled()
+        transcription_matches = (
+            state.data.get("stages", {}).get("transcript", {}).get("model")
+            == self.settings.model_name
+        )
+        if valid_transcript(paths.transcript) and transcription_matches:
+            skipped.append("transcript")
+            self._emit(url, "Skipping completed transcript", 1.0)
+        else:
+            state.mark_incomplete("transcript")
+            self.transcriber.transcribe(
+                paths.audio,
+                paths.transcript,
+                cancel_event=self.cancel_event,
+                progress=lambda message, ratio: self._emit(url, message, ratio),
+            )
+            state.mark_complete(
+                "transcript",
+                model=self.settings.model_name,
+                language="en",
+            )
+            self._emit(url, "Transcript complete", 1.0)
+
+        return JobResult(
+            url=url,
+            directory=paths.directory,
+            video=paths.video,
+            audio=paths.audio,
+            transcript=paths.transcript,
+            skipped_stages=tuple(skipped),
+        )
+
+    def process_many(self, urls: Iterable[str]) -> list[JobResult]:
+        return [self.process(url) for url in urls]
+
+
+def public_metadata(info: dict[str, Any]) -> dict[str, Any]:
+    """Reserved helper for future metadata schema migrations."""
+    keys = ("id", "title", "uploader", "duration", "upload_date")
+    return {key: info.get(key) for key in keys}
