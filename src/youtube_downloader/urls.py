@@ -16,6 +16,8 @@ YOUTUBE_HOSTS = {
     "www.youtu.be",
 }
 
+YOUTUBE_PROFILE_PREFIXES = ("@", "channel/", "c/", "user/")
+
 
 def validate_youtube_url(url: str) -> str:
     candidate = url.strip()
@@ -24,6 +26,24 @@ def validate_youtube_url(url: str) -> str:
         raise InvalidUrlError(f"Not a supported YouTube URL: {candidate or '<empty>'}")
     if not parsed.path or parsed.path == "/":
         raise InvalidUrlError(f"YouTube URL does not identify a video: {candidate}")
+    return candidate
+
+
+def validate_youtube_profile_url(url: str) -> str:
+    """Validate a YouTube channel/profile URL suitable for enumerating uploads."""
+    candidate = url.strip()
+    parsed = urlparse(candidate)
+    path = parsed.path.strip("/")
+    if (
+        parsed.scheme not in {"http", "https"}
+        or parsed.hostname not in YOUTUBE_HOSTS - {"youtu.be", "www.youtu.be"}
+        or not path
+        or not path.startswith(YOUTUBE_PROFILE_PREFIXES)
+    ):
+        raise InvalidUrlError(
+            "Enter a YouTube profile URL such as "
+            "https://www.youtube.com/@handle or https://www.youtube.com/channel/CHANNEL_ID."
+        )
     return candidate
 
 

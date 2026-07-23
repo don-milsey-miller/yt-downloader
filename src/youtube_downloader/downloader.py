@@ -18,6 +18,42 @@ ProgressCallback = Callable[[str, float | None], None]
 logger = logging.getLogger(__name__)
 
 
+def _video_urls_from_info(info: dict[str, Any]) -> list[str]:
+    """Return unique, playable video URLs from a flat yt-dlp channel result."""
+    urls: list[str] = []
+    seen: set[str] = set()
+    unavailable = {"needs_auth", "private", "premium_only", "subscriber_only"}
+
+    def visit(entry: Any) -> None:
+        if not isinstance(entry, dict):
+            return
+        children = entry.get("entries")
+        if children is not None:
+            for child in children:
+                visit(child)
+            return
+        title = str(entry.get("title") or "").casefold()
+        if entry.get("availability") in unavailable or title in {
+            "[deleted video]",
+            "[private video]",
+        }:
+            return
+        video_id = entry.get("id")
+        url = entry.get("webpage_url") or entry.get("url")
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            video_url = url
+        elif isinstance(video_id, str) and video_id:
+            video_url = f"https://www.youtube.com/watch?v={video_id}"
+        else:
+            return
+        if video_url not in seen:
+            seen.add(video_url)
+            urls.append(video_url)
+
+    visit(info)
+    return urls
+
+
 def _download_failure(message: str, exc: Exception) -> AppError:
     detail = sanitize_message(str(exc))
     normalized = detail.casefold()
@@ -123,6 +159,35 @@ class Downloader:
             raise AppError("The URL did not resolve to one YouTube video.")
         logger.info("event=metadata_complete video_id=%s", info.get("id", "unknown"))
         return info
+
+    def list_profile_videos(self, url: str) -> list[str]:
+        """Enumerate the publicly available uploads exposed by a YouTube profile."""
+        self.validate_dependencies()
+        logger.info("event=profile_lookup_start url=%s", sanitize_url(url))
+        options = {
+            "color": "no_color",
+            "js_runtimes": self.js_runtimes,
+            "quiet": True,
+            "no_warnings": False,
+            "skip_download": True,
+            "extract_flat": "in_playlist",
+            "ignoreerrors": True,
+            "lazy_playlist": False,
+            "logger": YtDlpLogAdapter(),
+            **self._rate_control_options(include_download_delay=False),
+        }
+        try:
+            with self._youtube_dl(options) as ydl:
+                info = ydl.extract_info(url, download=False)
+        except Exception as exc:
+            raise _download_failure("Could not read YouTube profile", exc) from None
+        if not isinstance(info, dict):
+            raise AppError("The URL did not resolve to a YouTube profile.")
+        urls = _video_urls_from_info(info)
+        if not urls:
+            raise AppError("No available videos were found for this YouTube profile.")
+        logger.info("event=profile_lookup_complete video_count=%d", len(urls))
+        return urls
 
     def download(
         self,

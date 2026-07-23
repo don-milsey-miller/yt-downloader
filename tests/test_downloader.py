@@ -6,6 +6,7 @@ import pytest
 from youtube_downloader.downloader import (
     Downloader,
     _download_failure,
+    _video_urls_from_info,
     detect_javascript_runtime,
 )
 from youtube_downloader.errors import DependencyError
@@ -36,6 +37,68 @@ def test_metadata_explicitly_enables_selected_javascript_runtime(monkeypatch) ->
     Downloader(js_runtimes={"node": {}}).fetch_metadata("https://youtu.be/abc")
 
     assert captured["js_runtimes"] == {"node": {}}
+
+
+def test_profile_lookup_uses_flat_extraction_and_returns_available_videos(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            captured.update(options)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, _url, download):
+            assert not download
+            return {
+                "_type": "playlist",
+                "entries": [
+                    {"id": "first", "title": "First"},
+                    {
+                        "id": "second",
+                        "title": "Second",
+                        "webpage_url": "https://www.youtube.com/watch?v=second",
+                    },
+                    {"id": "private", "title": "[Private video]"},
+                    None,
+                ],
+            }
+
+    monkeypatch.setattr(
+        Downloader,
+        "_youtube_dl",
+        staticmethod(lambda options: FakeYoutubeDL(options)),
+    )
+    urls = Downloader(js_runtimes={"node": {}}).list_profile_videos(
+        "https://www.youtube.com/@creator"
+    )
+
+    assert urls == [
+        "https://www.youtube.com/watch?v=first",
+        "https://www.youtube.com/watch?v=second",
+    ]
+    assert captured["extract_flat"] == "in_playlist"
+    assert captured["skip_download"] is True
+    assert captured["ignoreerrors"] is True
+
+
+def test_video_url_extraction_flattens_nested_lists_and_deduplicates() -> None:
+    info = {
+        "entries": [
+            {"entries": [{"id": "one"}, {"id": "one"}]},
+            {"id": "two", "url": "https://youtu.be/two"},
+            {"id": "locked", "availability": "private"},
+        ]
+    }
+
+    assert _video_urls_from_info(info) == [
+        "https://www.youtube.com/watch?v=one",
+        "https://youtu.be/two",
+    ]
 
 
 def test_missing_javascript_runtime_has_actionable_message(monkeypatch) -> None:

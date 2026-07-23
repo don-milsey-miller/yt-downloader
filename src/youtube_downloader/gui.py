@@ -12,11 +12,12 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from .config import Settings, load_settings, save_settings
+from .downloader import Downloader
 from .errors import AppError, ProcessingCancelled
 from .logging_config import active_log_path, configure_logging, flush_logs, sanitize_url
 from .pipeline import Pipeline
 from .state import QueueCheckpoint
-from .urls import collect_urls, read_url_file
+from .urls import collect_urls, read_url_file, validate_youtube_profile_url
 
 
 class Application(tk.Tk):
@@ -30,6 +31,7 @@ class Application(tk.Tk):
         self.pause_event = threading.Event()
         self.queue_checkpoint = QueueCheckpoint()
         self.worker: threading.Thread | None = None
+        self.profile_worker: threading.Thread | None = None
         self.output_path: Path | None = None
         self.log_path = active_log_path()
 
@@ -46,6 +48,7 @@ class Application(tk.Tk):
         )
         self.concurrent_fragments_var = tk.StringVar(value=str(saved.concurrent_fragments))
         self.user_agent_var = tk.StringVar(value=saved.user_agent)
+        self.profile_url_var = tk.StringVar()
         self.status_var = tk.StringVar(value="Ready")
         self._build_menu()
         self._build()
@@ -56,8 +59,19 @@ class Application(tk.Tk):
         container = ttk.Frame(self, padding=16)
         container.pack(fill=tk.BOTH, expand=True)
 
+        ttk.Label(container, text="YouTube profile or channel URL").pack(anchor=tk.W)
+        profile_input = ttk.Frame(container)
+        profile_input.pack(fill=tk.X, pady=(4, 10))
+        ttk.Entry(profile_input, textvariable=self.profile_url_var).pack(
+            side=tk.LEFT, fill=tk.X, expand=True
+        )
+        self.profile_button = ttk.Button(
+            profile_input, text="Load published videos", command=self._load_profile
+        )
+        self.profile_button.pack(side=tk.LEFT, padx=(8, 0))
+
         ttk.Label(container, text="YouTube URLs (one per line)").pack(anchor=tk.W)
-        self.url_text = tk.Text(container, height=9, wrap=tk.WORD)
+        self.url_text = tk.Text(container, height=7, wrap=tk.WORD)
         self.url_text.pack(fill=tk.X, pady=(4, 8))
 
         input_buttons = ttk.Frame(container)
@@ -255,6 +269,48 @@ class Application(tk.Tk):
         if selected:
             self.output_var.set(selected)
 
+    def _load_profile(self) -> None:
+        if self.worker is not None and self.worker.is_alive():
+            messagebox.showwarning(
+                "Downloads in progress",
+                "Wait for the current download queue to finish before loading a profile.",
+                parent=self,
+            )
+            return
+        try:
+            url = validate_youtube_profile_url(self.profile_url_var.get())
+            settings = self._settings_from_form()
+        except (AppError, OSError, ValueError) as exc:
+            messagebox.showerror("Invalid profile URL", str(exc), parent=self)
+            return
+        self.profile_button.configure(state=tk.DISABLED)
+        self.start_button.configure(state=tk.DISABLED)
+        self.status_var.set("Reading profile videos…")
+        self._append_log(f"Reading published videos from: {url}")
+        self.profile_worker = threading.Thread(
+            target=self._run_profile_lookup,
+            args=(url, settings),
+            daemon=True,
+        )
+        self.profile_worker.start()
+
+    def _run_profile_lookup(self, url: str, settings: Settings) -> None:
+        try:
+            downloader = Downloader(
+                request_delay_seconds=settings.request_delay_seconds,
+                min_download_delay_seconds=settings.min_download_delay_seconds,
+                max_download_delay_seconds=settings.max_download_delay_seconds,
+                concurrent_fragments=settings.concurrent_fragments,
+                user_agent=settings.user_agent,
+            )
+            urls = downloader.list_profile_videos(url)
+            self.events.put(("profile_complete", urls))
+        except AppError as exc:
+            self.events.put(("profile_error", exc))
+        except Exception as exc:
+            logging.getLogger(__name__).exception("event=unexpected_profile_lookup_error")
+            self.events.put(("profile_error", AppError(f"Could not read profile: {exc}")))
+
     def _start(self) -> None:
         raw_urls = self.url_text.get("1.0", tk.END).splitlines()
         try:
@@ -290,6 +346,7 @@ class Application(tk.Tk):
         self.cancel_event.clear()
         self.pause_event.clear()
         self.start_button.configure(state=tk.DISABLED)
+        self.profile_button.configure(state=tk.DISABLED)
         self.cancel_button.configure(state=tk.NORMAL)
         self.pause_button.configure(text="Pause", state=tk.NORMAL)
         self.progress_bar.configure(mode="determinate", value=0)
@@ -385,6 +442,30 @@ class Application(tk.Tk):
                     else:
                         self.progress_bar.stop()
                         self.progress_bar.configure(mode="determinate", value=float(ratio) * 100)
+                elif kind == "profile_complete":
+                    profile_urls = payload  # type: ignore[assignment]
+                    existing = [
+                        line
+                        for line in self.url_text.get("1.0", tk.END).splitlines()
+                        if line.strip()
+                    ]
+                    combined = collect_urls([*existing, *profile_urls])
+                    self.url_text.delete("1.0", tk.END)
+                    self.url_text.insert("1.0", "\n".join(combined))
+                    added = len(combined) - len(collect_urls(existing))
+                    self.profile_button.configure(state=tk.NORMAL)
+                    self.start_button.configure(state=tk.NORMAL)
+                    self.status_var.set(f"Loaded {len(profile_urls)} profile video(s)")
+                    self._append_log(
+                        f"Found {len(profile_urls)} published video(s); "
+                        f"added {added} new URL(s) to the list."
+                    )
+                elif kind == "profile_error":
+                    self.profile_button.configure(state=tk.NORMAL)
+                    self.start_button.configure(state=tk.NORMAL)
+                    self.status_var.set("Profile lookup failed")
+                    self._append_log(f"Profile lookup failed: {payload}")
+                    messagebox.showerror("Could not load profile", str(payload), parent=self)
                 elif kind == "complete":
                     results, failures = payload  # type: ignore[misc]
                     status = "Complete" if not failures else "Complete with errors"
@@ -425,6 +506,7 @@ class Application(tk.Tk):
         )
         self.status_var.set(status)
         self.start_button.configure(state=tk.NORMAL)
+        self.profile_button.configure(state=tk.NORMAL)
         self.cancel_button.configure(state=tk.DISABLED)
         self.pause_button.configure(text="Pause", state=tk.DISABLED)
         pending = self.queue_checkpoint.pending_urls()
