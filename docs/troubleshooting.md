@@ -1,0 +1,69 @@
+# Windows troubleshooting
+
+## Finding diagnostic logs
+
+Persistent logs are stored in:
+
+```text
+%LOCALAPPDATA%\yt_downloader\logs
+```
+
+Use **Open logs** in the GUI to open this folder or **Export log…** to copy the active log for
+review. The active file is `yt_downloader.log`; numbered files are older rotations. Logs include
+local paths and video identifiers, but YouTube tracking/query parameters are removed. Review a log
+before sharing it if local usernames or paths are sensitive.
+
+## Access is denied for the output directory
+
+The default output folder is `%USERPROFILE%\Videos\yt_downloader`, which is writable without
+administrator rights. Do not select protected locations such as `C:\Windows`, `C:\Program Files`,
+or their subdirectories. If an older running GUI shows `C:\Windows\System32\downloads`, close and
+restart it after updating the application, or use **Browse** to select a folder under your profile.
+
+## `ffmpeg` or `ffprobe` is missing
+
+Both executables must be on `PATH`. Open a new PowerShell window after changing `PATH`, then run:
+
+```powershell
+Get-Command ffmpeg
+Get-Command ffprobe
+```
+
+The Python package named `ffmpeg` is not a replacement for the executables.
+
+## YouTube extraction suddenly fails
+
+YouTube changes frequently. Update yt-dlp inside the virtual environment:
+
+```powershell
+python -m pip install --upgrade "yt-dlp[default]"
+```
+
+Also confirm that Node.js is available with `node --version`. Do not submit cookies, passwords, or
+private account information in bug reports.
+
+## The first transcription appears slow
+
+The first run downloads the `small.en` model. Subsequent runs use the cached copy. Transcription on
+the supported AMD workstation uses CPU/INT8 inference; high CPU usage during this stage is expected.
+
+## A job is processed again
+
+The application intentionally regenerates an artifact if it is empty, cannot be probed, has a
+duration mismatch, or was transcribed with a different model. Inspect the job's `_metadata.json`
+file for recorded stage state.
+
+## PowerShell blocks virtual-environment activation
+
+You can run commands without activating the environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pytest
+```
+
+## Filename behavior
+
+Unicode letters are retained. Punctuation and whitespace become underscores. Windows device names,
+trailing periods, and trailing spaces are avoided. Very long titles are shortened to keep output
+paths manageable.

@@ -1,0 +1,116 @@
+"""Persistent job metadata and completion checks."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from .media import media_duration
+from .naming import directory_name, snake_case
+
+
+@dataclass(frozen=True, slots=True)
+class JobPaths:
+    directory: Path
+    video: Path
+    audio: Path
+    transcript: Path
+    metadata: Path
+
+    @classmethod
+    def create(cls, output_root: Path, title: str, url: str) -> JobPaths:
+        stem = snake_case(title)
+        directory = output_root / directory_name(title, url)
+        return cls(
+            directory=directory,
+            video=directory / f"{stem}_video.mp4",
+            audio=directory / f"{stem}_audio.mp3",
+            transcript=directory / f"{stem}_transcript.txt",
+            metadata=directory / f"{stem}_metadata.json",
+        )
+
+
+class JobState:
+    def __init__(self, path: Path, initial: dict[str, Any]) -> None:
+        self.path = path
+        self.data = initial
+        if path.is_file():
+            try:
+                existing = json.loads(path.read_text(encoding="utf-8"))
+                if existing.get("source", {}).get("url") == initial["source"]["url"]:
+                    self.data = existing
+                    self.data["source"].update(initial["source"])
+                    self.data["files"] = initial["files"]
+            except (OSError, json.JSONDecodeError, TypeError):
+                pass
+
+    def stage_complete(self, stage: str) -> bool:
+        return bool(self.data.get("stages", {}).get(stage, {}).get("complete"))
+
+    def mark_complete(self, stage: str, **details: Any) -> None:
+        stages = self.data.setdefault("stages", {})
+        stages[stage] = {
+            "complete": True,
+            "completed_at": datetime.now(UTC).isoformat(),
+            **details,
+        }
+        self.save()
+
+    def mark_incomplete(self, stage: str) -> None:
+        self.data.setdefault("stages", {})[stage] = {"complete": False}
+        self.save()
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(".temporary.json")
+        temporary.write_text(
+            json.dumps(self.data, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(self.path)
+
+
+def initial_state(url: str, info: dict[str, Any], paths: JobPaths) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "source": {
+            "url": url,
+            "video_id": info.get("id"),
+            "title": info.get("title"),
+            "uploader": info.get("uploader"),
+            "duration_seconds": info.get("duration"),
+            "upload_date": info.get("upload_date"),
+        },
+        "files": {
+            "video": paths.video.name,
+            "audio": paths.audio.name,
+            "transcript": paths.transcript.name,
+            "metadata": paths.metadata.name,
+        },
+        "stages": {},
+    }
+
+
+def valid_video(path: Path) -> bool:
+    return path.suffix.casefold() == ".mp4" and media_duration(path) is not None
+
+
+def valid_audio(path: Path, video_path: Path) -> bool:
+    audio_duration = media_duration(path)
+    video_duration = media_duration(video_path)
+    if audio_duration is None or video_duration is None:
+        return False
+    tolerance = max(2.0, video_duration * 0.01)
+    return abs(audio_duration - video_duration) <= tolerance
+
+
+def valid_transcript(path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    try:
+        return bool(path.read_text(encoding="utf-8").strip())
+    except OSError:
+        return False

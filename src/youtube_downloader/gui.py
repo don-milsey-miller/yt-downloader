@@ -1,0 +1,267 @@
+"""Tkinter desktop interface for Windows."""
+
+from __future__ import annotations
+
+import logging
+import os
+import queue
+import shutil
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from .config import Settings, default_output_dir
+from .errors import AppError, ProcessingCancelled
+from .logging_config import active_log_path, configure_logging, flush_logs, sanitize_url
+from .pipeline import Pipeline
+from .urls import collect_urls, read_url_file
+
+
+class Application(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("YouTube Downloader and Transcriber")
+        self.geometry("850x650")
+        self.minsize(700, 520)
+        self.events: queue.Queue[tuple[str, object]] = queue.Queue()
+        self.cancel_event = threading.Event()
+        self.worker: threading.Thread | None = None
+        self.output_path: Path | None = None
+        self.log_path = active_log_path()
+
+        self.output_var = tk.StringVar(value=str(default_output_dir()))
+        self.model_var = tk.StringVar(value="small.en")
+        self.status_var = tk.StringVar(value="Ready")
+        self._build()
+        self.after(100, self._poll_events)
+
+    def _build(self) -> None:
+        container = ttk.Frame(self, padding=16)
+        container.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(container, text="YouTube URLs (one per line)").pack(anchor=tk.W)
+        self.url_text = tk.Text(container, height=9, wrap=tk.WORD)
+        self.url_text.pack(fill=tk.X, pady=(4, 8))
+
+        input_buttons = ttk.Frame(container)
+        input_buttons.pack(fill=tk.X, pady=(0, 12))
+        ttk.Button(input_buttons, text="Import URL file…", command=self._import_urls).pack(
+            side=tk.LEFT
+        )
+        ttk.Button(
+            input_buttons, text="Clear", command=lambda: self.url_text.delete("1.0", tk.END)
+        ).pack(side=tk.LEFT, padx=8)
+
+        options = ttk.LabelFrame(container, text="Options", padding=10)
+        options.pack(fill=tk.X)
+        ttk.Label(options, text="Output directory").grid(row=0, column=0, sticky=tk.W)
+        ttk.Entry(options, textvariable=self.output_var).grid(
+            row=1, column=0, sticky=tk.EW, padx=(0, 8), pady=(2, 8)
+        )
+        ttk.Button(options, text="Browse…", command=self._browse_output).grid(
+            row=1, column=1, pady=(2, 8)
+        )
+        ttk.Label(options, text="Transcription model").grid(row=2, column=0, sticky=tk.W)
+        ttk.Combobox(
+            options,
+            textvariable=self.model_var,
+            values=("small.en", "medium.en"),
+            state="readonly",
+            width=18,
+        ).grid(row=3, column=0, sticky=tk.W, pady=(2, 0))
+        options.columnconfigure(0, weight=1)
+
+        controls = ttk.Frame(container)
+        controls.pack(fill=tk.X, pady=12)
+        self.start_button = ttk.Button(controls, text="Start", command=self._start)
+        self.start_button.pack(side=tk.LEFT)
+        self.cancel_button = ttk.Button(
+            controls, text="Cancel", command=self._cancel, state=tk.DISABLED
+        )
+        self.cancel_button.pack(side=tk.LEFT, padx=8)
+        self.open_button = ttk.Button(
+            controls,
+            text="Open output folder",
+            command=self._open_output,
+            state=tk.DISABLED,
+        )
+        self.open_button.pack(side=tk.LEFT)
+        ttk.Button(controls, text="Open logs", command=self._open_logs).pack(side=tk.LEFT, padx=8)
+        ttk.Button(controls, text="Export log…", command=self._export_log).pack(side=tk.LEFT)
+        ttk.Label(controls, textvariable=self.status_var).pack(side=tk.LEFT, padx=8)
+
+        self.progress_bar = ttk.Progressbar(container, mode="determinate", maximum=100)
+        self.progress_bar.pack(fill=tk.X, pady=(0, 10))
+        ttk.Label(container, text="Activity").pack(anchor=tk.W)
+        self.log = tk.Text(container, height=12, state=tk.DISABLED, wrap=tk.WORD)
+        self.log.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+
+    def _import_urls(self) -> None:
+        selected = filedialog.askopenfilename(
+            filetypes=(("Text files", "*.txt"), ("All files", "*.*"))
+        )
+        if not selected:
+            return
+        try:
+            urls = read_url_file(Path(selected))
+        except AppError as exc:
+            messagebox.showerror("Could not import URLs", str(exc), parent=self)
+            return
+        existing = self.url_text.get("1.0", tk.END).strip()
+        prefix = f"{existing}\n" if existing else ""
+        self.url_text.delete("1.0", tk.END)
+        self.url_text.insert("1.0", prefix + "\n".join(urls))
+
+    def _browse_output(self) -> None:
+        selected = filedialog.askdirectory(initialdir=self.output_var.get())
+        if selected:
+            self.output_var.set(selected)
+
+    def _start(self) -> None:
+        raw_urls = self.url_text.get("1.0", tk.END).splitlines()
+        try:
+            urls = collect_urls(raw_urls)
+        except AppError as exc:
+            messagebox.showerror("Invalid URL", str(exc), parent=self)
+            return
+        if not urls:
+            messagebox.showwarning(
+                "No URLs", "Enter or import at least one YouTube URL.", parent=self
+            )
+            return
+
+        self.cancel_event.clear()
+        self.start_button.configure(state=tk.DISABLED)
+        self.cancel_button.configure(state=tk.NORMAL)
+        self.progress_bar.configure(mode="determinate", value=0)
+        self.status_var.set("Starting…")
+        settings = Settings(output_dir=Path(self.output_var.get()), model_name=self.model_var.get())
+        self.worker = threading.Thread(
+            target=self._run_pipeline,
+            args=(urls, settings),
+            daemon=True,
+        )
+        self.worker.start()
+
+    def _run_pipeline(self, urls: list[str], settings: Settings) -> None:
+        def progress(url: str, message: str, ratio: float | None) -> None:
+            self.events.put(("progress", (url, message, ratio)))
+
+        try:
+            pipeline = Pipeline(settings, progress=progress, cancel_event=self.cancel_event)
+            results = []
+            failures: list[tuple[str, str]] = []
+            for url in urls:
+                try:
+                    results.append(pipeline.process(url))
+                except ProcessingCancelled:
+                    raise
+                except AppError as exc:
+                    logging.getLogger(__name__).exception(
+                        "event=job_failed url=%s", sanitize_url(url)
+                    )
+                    failures.append((url, str(exc)))
+                    self.events.put(("job_error", (url, str(exc))))
+            self.events.put(("complete", (results, failures)))
+        except ProcessingCancelled:
+            logging.getLogger(__name__).info("event=processing_cancelled")
+            self.events.put(("cancelled", None))
+        except Exception as exc:
+            logging.getLogger(__name__).exception("event=unexpected_gui_worker_error")
+            self.events.put(("error", exc))
+
+    def _cancel(self) -> None:
+        self.cancel_event.set()
+        self.status_var.set("Cancelling after the current external operation…")
+        self.cancel_button.configure(state=tk.DISABLED)
+
+    def _poll_events(self) -> None:
+        try:
+            while True:
+                kind, payload = self.events.get_nowait()
+                if kind == "progress":
+                    url, message, ratio = payload  # type: ignore[misc]
+                    self.status_var.set(str(message))
+                    self._append_log(f"{message}: {url}")
+                    if ratio is None:
+                        self.progress_bar.configure(mode="indeterminate")
+                        self.progress_bar.start(12)
+                    else:
+                        self.progress_bar.stop()
+                        self.progress_bar.configure(mode="determinate", value=float(ratio) * 100)
+                elif kind == "complete":
+                    results, failures = payload  # type: ignore[misc]
+                    status = "Complete" if not failures else "Complete with errors"
+                    self._finish(status)
+                    self._append_log(f"Completed {len(results)} job(s); {len(failures)} failed.")
+                    if results:
+                        self._open_folder_button(results[-1].directory)
+                elif kind == "job_error":
+                    url, detail = payload  # type: ignore[misc]
+                    self._append_log(f"Failed: {url}\n{detail}")
+                elif kind == "cancelled":
+                    self._finish("Cancelled")
+                    self._append_log("Processing cancelled.")
+                elif kind == "error":
+                    self._finish("Failed")
+                    self._append_log(f"Error: {payload}")
+                    messagebox.showerror("Processing failed", str(payload), parent=self)
+        except queue.Empty:
+            pass
+        self.after(100, self._poll_events)
+
+    def _finish(self, status: str) -> None:
+        self.progress_bar.stop()
+        self.progress_bar.configure(
+            mode="determinate", value=100 if status.startswith("Complete") else 0
+        )
+        self.status_var.set(status)
+        self.start_button.configure(state=tk.NORMAL)
+        self.cancel_button.configure(state=tk.DISABLED)
+
+    def _append_log(self, text: str) -> None:
+        self.log.configure(state=tk.NORMAL)
+        self.log.insert(tk.END, text + "\n")
+        self.log.see(tk.END)
+        self.log.configure(state=tk.DISABLED)
+
+    def _open_folder_button(self, path: Path) -> None:
+        self._append_log(f"Output: {path}")
+        self.output_path = path
+        self.open_button.configure(state=tk.NORMAL)
+        self.status_var.set(f"Complete — {path}")
+
+    def _open_output(self) -> None:
+        if self.output_path and self.output_path.is_dir():
+            os.startfile(self.output_path)  # type: ignore[attr-defined]
+
+    def _open_logs(self) -> None:
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        os.startfile(self.log_path.parent)  # type: ignore[attr-defined]
+
+    def _export_log(self) -> None:
+        selected = filedialog.asksaveasfilename(
+            title="Export diagnostic log",
+            defaultextension=".log",
+            initialfile=self.log_path.name,
+            filetypes=(("Log files", "*.log"), ("Text files", "*.txt"), ("All files", "*.*")),
+        )
+        if not selected:
+            return
+        try:
+            flush_logs()
+            shutil.copy2(self.log_path, selected)
+        except OSError as exc:
+            messagebox.showerror("Could not export log", str(exc), parent=self)
+            return
+        self._append_log(f"Exported log: {selected}")
+
+
+def main() -> None:
+    configure_logging()
+    Application().mainloop()
+
+
+if __name__ == "__main__":
+    main()
