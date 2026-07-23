@@ -19,6 +19,9 @@ skipped on later runs.
 - Includes a Windows desktop GUI.
 - Retains Unicode letters while creating snake-case, Windows-safe names.
 - Saves per-job metadata and resumes without repeating valid completed work.
+- Pauses a multi-URL GUI queue safely between videos and resumes it after an app restart.
+- Uses configurable request pacing and conservative single-fragment downloads to reduce rate-limit
+  pressure.
 
 ## Requirements
 
@@ -95,6 +98,11 @@ yt-downloader --output-dir D:\youtube_downloads --model medium.en "URL"
 
 Run `yt-downloader --help` for all options.
 
+The CLI defaults to 0.75 seconds between extraction requests, a randomized 10–20 second delay
+before each download, and one concurrent media fragment. Use `--request-delay`,
+`--min-download-delay`, `--max-download-delay`, and `--concurrent-fragments` to tune these values.
+`--user-agent` accepts the current User-Agent string from your own browser when needed.
+
 ## Desktop usage
 
 Start the desktop interface using either command:
@@ -111,6 +119,16 @@ Paste one URL per line or import a `.txt` file, select the destination and trans
 and optionally select **Audio only (skip video and transcription)** before choosing **Start**.
 Cancellation takes effect between stages or while yt-dlp/Whisper reports progress; an FFmpeg
 conversion already in progress is allowed to finish safely.
+
+For multiple URLs, **Pause** records a pause request while the current video continues safely. At
+the next job boundary the status changes to **Paused**, the remaining queue is saved, and the
+button changes to **Resume**. The saved queue remains available after closing and reopening the
+GUI. **Cancel** still stops the active work and discards the queue.
+
+Open **File → Settings** to adjust request pacing without adding controls to the main application
+window. The dialog saves its values under `%LOCALAPPDATA%\yt_downloader\settings.json`. Its
+defaults match yt-dlp's conservative sleep preset. An optional User-Agent should come from the
+user's current browser; the app does not use proxies or third-party anti-detection services.
 
 ## Output layout
 
@@ -151,6 +169,9 @@ Logs rotate at 5 MB with five backups. They record application versions, stage t
 model loading, transcription progress, yt-dlp warnings, FFmpeg failures, and unexpected exception
 tracebacks. Tracking and sharing parameters are removed from logged YouTube URLs. The GUI provides
 **Open logs** and **Export log…** buttons; CLI failures also print the log location.
+
+GUI queue checkpoints are stored separately at `%LOCALAPPDATA%\yt_downloader\queue.json` and are
+removed automatically when a queue completes or is cancelled.
 
 ## Development
 

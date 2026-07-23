@@ -18,6 +18,27 @@ ProgressCallback = Callable[[str, float | None], None]
 logger = logging.getLogger(__name__)
 
 
+def _download_failure(message: str, exc: Exception) -> AppError:
+    detail = sanitize_message(str(exc))
+    normalized = detail.casefold()
+    rate_limit_markers = (
+        "http error 429",
+        "too many requests",
+        "confirm you’re not a bot",
+        "confirm you're not a bot",
+        "sign in to confirm",
+    )
+    if any(marker in normalized for marker in rate_limit_markers):
+        logger.warning("event=rate_limit_or_bot_challenge_detected detail=%s", detail)
+        return AppError(
+            "YouTube rate limiting or a bot challenge was detected. Stop the queue and "
+            "wait before retrying. If it continues, increase the saved request/download "
+            "delays and optionally use the current User-Agent from your own browser. "
+            f"Original error: {detail}"
+        )
+    return AppError(f"{message}: {detail}")
+
+
 def detect_javascript_runtime() -> dict[str, dict[str, str]]:
     """Return yt-dlp configuration for the supported Node.js executable on PATH."""
     node_path = shutil.which("node")
@@ -54,9 +75,19 @@ class Downloader:
         self,
         max_height: int = 1080,
         js_runtimes: dict[str, dict[str, str]] | None = None,
+        request_delay_seconds: float = 0.75,
+        min_download_delay_seconds: float = 10.0,
+        max_download_delay_seconds: float = 20.0,
+        concurrent_fragments: int = 1,
+        user_agent: str = "",
     ) -> None:
         self.max_height = max_height
         self.js_runtimes = js_runtimes
+        self.request_delay_seconds = request_delay_seconds
+        self.min_download_delay_seconds = min_download_delay_seconds
+        self.max_download_delay_seconds = max_download_delay_seconds
+        self.concurrent_fragments = concurrent_fragments
+        self.user_agent = user_agent.strip()
 
     def validate_dependencies(self) -> None:
         if self.js_runtimes is None:
@@ -81,13 +112,13 @@ class Downloader:
             "noplaylist": True,
             "skip_download": True,
             "logger": YtDlpLogAdapter(),
+            **self._rate_control_options(include_download_delay=False),
         }
         try:
             with self._youtube_dl(options) as ydl:
                 info = ydl.extract_info(url, download=False)
         except Exception as exc:
-            detail = sanitize_message(str(exc))
-            raise AppError(f"Could not read YouTube metadata: {detail}") from None
+            raise _download_failure("Could not read YouTube metadata", exc) from None
         if not info or info.get("_type") == "playlist":
             raise AppError("The URL did not resolve to one YouTube video.")
         logger.info("event=metadata_complete video_id=%s", info.get("id", "unknown"))
@@ -138,9 +169,10 @@ class Downloader:
             "overwrites": True,
             "retries": 5,
             "fragment_retries": 5,
-            "concurrent_fragment_downloads": 4,
+            "concurrent_fragment_downloads": self.concurrent_fragments,
             "progress_hooks": [progress_hook],
             "logger": YtDlpLogAdapter(),
+            **self._rate_control_options(include_download_delay=True),
         }
         try:
             with self._youtube_dl(options) as ydl:
@@ -149,8 +181,7 @@ class Downloader:
         except ProcessingCancelled:
             raise
         except Exception as exc:
-            detail = sanitize_message(str(exc))
-            raise AppError(f"Video download failed: {detail}") from None
+            raise _download_failure("Video download failed", exc) from None
 
         if destination.is_file():
             return destination
@@ -205,7 +236,7 @@ class Downloader:
             "overwrites": True,
             "retries": 5,
             "fragment_retries": 5,
-            "concurrent_fragment_downloads": 4,
+            "concurrent_fragment_downloads": self.concurrent_fragments,
             "progress_hooks": [progress_hook],
             "postprocessors": [
                 {
@@ -215,6 +246,7 @@ class Downloader:
                 }
             ],
             "logger": YtDlpLogAdapter(),
+            **self._rate_control_options(include_download_delay=True),
         }
         try:
             with self._youtube_dl(options) as ydl:
@@ -222,9 +254,19 @@ class Downloader:
         except ProcessingCancelled:
             raise
         except Exception as exc:
-            detail = sanitize_message(str(exc))
-            raise AppError(f"Audio download failed: {detail}") from None
+            raise _download_failure("Audio download failed", exc) from None
 
         if not destination.is_file():
             raise AppError("yt-dlp completed without producing an MP3 audio file.")
         return destination
+
+    def _rate_control_options(self, include_download_delay: bool) -> dict[str, Any]:
+        options: dict[str, Any] = {
+            "sleep_interval_requests": self.request_delay_seconds,
+        }
+        if include_download_delay:
+            options["sleep_interval"] = self.min_download_delay_seconds
+            options["max_sleep_interval"] = self.max_download_delay_seconds
+        if self.user_agent:
+            options["http_headers"] = {"User-Agent": self.user_agent}
+        return options

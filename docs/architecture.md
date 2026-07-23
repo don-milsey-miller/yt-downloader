@@ -23,7 +23,9 @@ yt-dlp  FFmpeg  faster-whisper
 - `downloader.py` retrieves metadata and selects 1080p-or-lower streams with a quality fallback.
 - `media.py` validates media, guarantees an MP4 container, and extracts MP3 audio.
 - `transcriber.py` lazily loads one Whisper model and writes UTF-8 paragraphs atomically.
-- `state.py` owns paths, metadata persistence, and completed-artifact validation.
+- `state.py` owns paths, metadata persistence, completed-artifact validation, and the GUI queue
+  checkpoint.
+- `config.py` validates and atomically persists user-editable request-pacing settings.
 - `pipeline.py` coordinates the stages and is the only service used by both interfaces.
 
 Audio-only mode takes a short path after metadata retrieval: yt-dlp selects the best audio stream,
@@ -56,11 +58,26 @@ Metadata is written with a temporary file followed by an atomic replacement. Med
 outputs also use temporary or partial files where applicable, so interrupted work is not marked
 complete.
 
+The GUI also keeps a single queue checkpoint in the user's local application-data directory. It
+stores the validated URL list and the index of the next item. The index advances only after a job
+completes or records a handled failure. A pause request never interrupts a job; it changes the queue
+to `paused` at the next boundary. If the app exits unexpectedly, the current index is retained and
+resuming is safe because per-job artifact validation skips already completed stages.
+
 ## Threading
 
 The CLI runs synchronously. The GUI runs the pipeline on a worker thread and sends progress through
 a queue; Tk widgets are accessed only by the main thread. A shared cancellation event is checked
-between stages and during downloader/transcriber progress.
+between stages and during downloader/transcriber progress. A separate pause event is checked only
+between queue items.
+
+## Request pacing
+
+The downloader passes yt-dlp a delay between extraction requests, a randomized minimum/maximum
+delay before downloads, and a fragment-concurrency limit. Conservative defaults are 0.75 seconds,
+10–20 seconds, and one fragment. An optional user-provided User-Agent is sent as an HTTP header.
+Rate-limit and bot-challenge error text is recognized and replaced with actionable local guidance.
+No proxy, cookie extraction, or external bypass mechanism is implemented.
 
 ## Security boundaries
 

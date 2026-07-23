@@ -40,6 +40,40 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Download MP3 audio without retaining video or creating a transcript",
     )
+    parser.add_argument(
+        "--request-delay",
+        type=float,
+        default=0.75,
+        metavar="SECONDS",
+        help="Delay between extraction requests (default: 0.75)",
+    )
+    parser.add_argument(
+        "--min-download-delay",
+        type=float,
+        default=10.0,
+        metavar="SECONDS",
+        help="Minimum randomized delay before each download (default: 10)",
+    )
+    parser.add_argument(
+        "--max-download-delay",
+        type=float,
+        default=20.0,
+        metavar="SECONDS",
+        help="Maximum randomized delay before each download (default: 20)",
+    )
+    parser.add_argument(
+        "--concurrent-fragments",
+        type=int,
+        choices=range(1, 9),
+        default=1,
+        metavar="1-8",
+        help="Concurrent media fragments (default: 1)",
+    )
+    parser.add_argument(
+        "--user-agent",
+        default="",
+        help="Optional browser User-Agent string used for YouTube requests",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     return parser
 
@@ -68,6 +102,11 @@ def main(argv: list[str] | None = None) -> int:
             output_dir=args.output_dir,
             model_name=args.model,
             audio_only=args.audio_only,
+            request_delay_seconds=args.request_delay,
+            min_download_delay_seconds=args.min_download_delay,
+            max_download_delay_seconds=args.max_download_delay,
+            concurrent_fragments=args.concurrent_fragments,
+            user_agent=args.user_agent,
         )
         pipeline = Pipeline(settings, progress=_progress)
         results = []
@@ -85,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         logger.info("event=processing_cancelled")
         print("Processing cancelled.", file=sys.stderr)
         return 130
-    except AppError as exc:
+    except (AppError, ValueError) as exc:
         logger.exception("event=application_error")
         print(f"Error: {exc}", file=sys.stderr)
         print(f"Log: {log_path}", file=sys.stderr)
