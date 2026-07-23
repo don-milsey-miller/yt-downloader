@@ -7,3 +7,9 @@ def test_cli_defaults() -> None:
     assert args.model == "small.en"
     assert args.output_dir == default_output_dir()
     assert args.urls == ["https://youtu.be/abc"]
+    assert not args.audio_only
+
+
+def test_cli_audio_only_mode() -> None:
+    args = build_parser().parse_args(["--audio-only", "https://youtu.be/abc"])
+    assert args.audio_only

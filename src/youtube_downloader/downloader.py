@@ -166,3 +166,65 @@ class Downloader:
             raise AppError("yt-dlp completed without producing a video file.")
         source = max(candidates, key=lambda path: path.stat().st_size)
         return ensure_mp4(source, destination)
+
+    def download_audio(
+        self,
+        url: str,
+        destination: Path,
+        quality: int = 2,
+        progress: ProgressCallback | None = None,
+        cancel_event: Event | None = None,
+    ) -> Path:
+        """Download and convert the best audio stream without retaining a video file."""
+        self.validate_dependencies()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        output_template = str(destination.with_suffix(".%(ext)s"))
+
+        def progress_hook(data: dict[str, Any]) -> None:
+            if cancel_event and cancel_event.is_set():
+                raise ProcessingCancelled("Processing cancelled.")
+            if progress is None:
+                return
+            if data.get("status") == "downloading":
+                total = data.get("total_bytes") or data.get("total_bytes_estimate")
+                downloaded = data.get("downloaded_bytes", 0)
+                ratio = downloaded / total if total else None
+                progress("Downloading audio", ratio)
+            elif data.get("status") == "finished":
+                progress("Converting audio to MP3", None)
+
+        options = {
+            "color": "no_color",
+            "js_runtimes": self.js_runtimes,
+            "format": "bestaudio/best",
+            "outtmpl": output_template,
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": False,
+            "continuedl": True,
+            "overwrites": True,
+            "retries": 5,
+            "fragment_retries": 5,
+            "concurrent_fragment_downloads": 4,
+            "progress_hooks": [progress_hook],
+            "postprocessors": [
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": str(quality),
+                }
+            ],
+            "logger": YtDlpLogAdapter(),
+        }
+        try:
+            with self._youtube_dl(options) as ydl:
+                ydl.extract_info(url, download=True)
+        except ProcessingCancelled:
+            raise
+        except Exception as exc:
+            detail = sanitize_message(str(exc))
+            raise AppError(f"Audio download failed: {detail}") from None
+
+        if not destination.is_file():
+            raise AppError("yt-dlp completed without producing an MP3 audio file.")
+        return destination

@@ -32,6 +32,7 @@ class Application(tk.Tk):
 
         self.output_var = tk.StringVar(value=str(default_output_dir()))
         self.model_var = tk.StringVar(value="small.en")
+        self.audio_only_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="Ready")
         self._build()
         self.after(100, self._poll_events)
@@ -70,6 +71,11 @@ class Application(tk.Tk):
             state="readonly",
             width=18,
         ).grid(row=3, column=0, sticky=tk.W, pady=(2, 0))
+        ttk.Checkbutton(
+            options,
+            text="Audio only (skip video and transcription)",
+            variable=self.audio_only_var,
+        ).grid(row=4, column=0, columnspan=2, sticky=tk.W, pady=(8, 0))
         options.columnconfigure(0, weight=1)
 
         controls = ttk.Frame(container)
@@ -136,7 +142,11 @@ class Application(tk.Tk):
         self.cancel_button.configure(state=tk.NORMAL)
         self.progress_bar.configure(mode="determinate", value=0)
         self.status_var.set("Starting…")
-        settings = Settings(output_dir=Path(self.output_var.get()), model_name=self.model_var.get())
+        settings = Settings(
+            output_dir=Path(self.output_var.get()),
+            model_name=self.model_var.get(),
+            audio_only=self.audio_only_var.get(),
+        )
         self.worker = threading.Thread(
             target=self._run_pipeline,
             args=(urls, settings),
