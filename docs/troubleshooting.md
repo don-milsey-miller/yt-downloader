@@ -39,8 +39,11 @@ YouTube changes frequently. Update yt-dlp inside the virtual environment:
 python -m pip install --upgrade "yt-dlp[default]"
 ```
 
-Also confirm that Node.js is available with `node --version`. Do not submit cookies, passwords, or
-private account information in bug reports.
+Also confirm that Node.js is available with `node --version`. The application explicitly passes the
+detected Node.js runtime to yt-dlp. If it is missing, install the current Node.js LTS release for
+your user account, open a new terminal, and restart the application. Administrator privileges are
+not required for a per-user installation. Do not submit cookies, passwords, or private account
+information in bug reports.
 
 ## The first transcription appears slow
 

@@ -21,6 +21,7 @@ class Settings:
     mp3_quality: int = 2
     device: str = "cpu"
     compute_type: str = "int8"
+    audio_only: bool = False
 
     def normalized(self) -> Settings:
         return Settings(
@@ -30,4 +31,5 @@ class Settings:
             mp3_quality=self.mp3_quality,
             device=self.device,
             compute_type=self.compute_type,
+            audio_only=self.audio_only,
         )

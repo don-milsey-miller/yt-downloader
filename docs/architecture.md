@@ -26,6 +26,9 @@ yt-dlp  FFmpeg  faster-whisper
 - `state.py` owns paths, metadata persistence, and completed-artifact validation.
 - `pipeline.py` coordinates the stages and is the only service used by both interfaces.
 
+Audio-only mode takes a short path after metadata retrieval: yt-dlp selects the best audio stream,
+FFmpeg converts it directly to MP3, and the video and transcription stages are never entered.
+
 ## Video format policy
 
 The selector tries these alternatives in order:

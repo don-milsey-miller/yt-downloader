@@ -35,6 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="English faster-whisper model (default: small.en)",
     )
     parser.add_argument("--gui", action="store_true", help="Open the desktop interface")
+    parser.add_argument(
+        "--audio-only",
+        action="store_true",
+        help="Download MP3 audio without retaining video or creating a transcript",
+    )
     parser.add_argument("--version", action="version", version=__version__)
     return parser
 
@@ -59,7 +64,11 @@ def main(argv: list[str] | None = None) -> int:
         urls = collect_urls(args.urls, args.url_file)
         if not urls:
             parser.error("provide at least one URL or --url-file")
-        settings = Settings(output_dir=args.output_dir, model_name=args.model)
+        settings = Settings(
+            output_dir=args.output_dir,
+            model_name=args.model,
+            audio_only=args.audio_only,
+        )
         pipeline = Pipeline(settings, progress=_progress)
         results = []
         failures: list[tuple[str, str]] = []

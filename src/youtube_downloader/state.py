@@ -44,6 +44,7 @@ class JobState:
                     self.data = existing
                     self.data["source"].update(initial["source"])
                     self.data["files"] = initial["files"]
+                    self.data["mode"] = initial["mode"]
             except (OSError, json.JSONDecodeError, TypeError):
                 pass
 
@@ -73,9 +74,15 @@ class JobState:
         temporary.replace(self.path)
 
 
-def initial_state(url: str, info: dict[str, Any], paths: JobPaths) -> dict[str, Any]:
+def initial_state(
+    url: str,
+    info: dict[str, Any],
+    paths: JobPaths,
+    mode: str = "full",
+) -> dict[str, Any]:
     return {
         "schema_version": 1,
+        "mode": mode,
         "source": {
             "url": url,
             "video_id": info.get("id"),
@@ -98,13 +105,19 @@ def valid_video(path: Path) -> bool:
     return path.suffix.casefold() == ".mp4" and media_duration(path) is not None
 
 
-def valid_audio(path: Path, video_path: Path) -> bool:
+def valid_audio(
+    path: Path,
+    video_path: Path | None = None,
+    expected_duration: float | None = None,
+) -> bool:
     audio_duration = media_duration(path)
-    video_duration = media_duration(video_path)
-    if audio_duration is None or video_duration is None:
+    reference_duration = media_duration(video_path) if video_path is not None else expected_duration
+    if audio_duration is None:
         return False
-    tolerance = max(2.0, video_duration * 0.01)
-    return abs(audio_duration - video_duration) <= tolerance
+    if reference_duration is None:
+        return True
+    tolerance = max(2.0, reference_duration * 0.01)
+    return abs(audio_duration - reference_duration) <= tolerance
 
 
 def valid_transcript(path: Path) -> bool:

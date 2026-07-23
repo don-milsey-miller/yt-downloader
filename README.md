@@ -13,6 +13,7 @@ skipped on later runs.
 - Falls back to the highest available quality when no suitable 1080p-or-lower stream exists.
 - Always produces an MP4, remuxing first and transcoding only when necessary.
 - Extracts a high-quality variable-bitrate MP3 with FFmpeg.
+- Offers an audio-only mode that downloads MP3 music without retaining video or transcribing it.
 - Transcribes English locally with `faster-whisper` and the `small.en` model.
 - Accepts one URL, multiple URL arguments, or a UTF-8 text file of URLs.
 - Includes a Windows desktop GUI.
@@ -46,7 +47,12 @@ Confirm the external media tools are visible:
 ```powershell
 ffmpeg -version
 ffprobe -version
+node --version
 ```
+
+The application explicitly enables Node.js for yt-dlp. Install the current Node.js LTS release
+for your user account and restart the application if `node --version` is not recognized. No
+administrator privileges are required when using a per-user installation.
 
 The first transcription downloads the `small.en` model into the normal Hugging Face cache. Later
 runs reuse that local model.
@@ -57,6 +63,12 @@ Process one URL:
 
 ```powershell
 yt-downloader "https://www.youtube.com/watch?v=VIDEO_ID"
+```
+
+Download only an MP3, without keeping a video or running speech-to-text:
+
+```powershell
+yt-downloader --audio-only "https://www.youtube.com/watch?v=VIDEO_ID"
 ```
 
 By default, output is saved under `%USERPROFILE%\Videos\yt_downloader`, a per-user folder that
@@ -96,8 +108,9 @@ yt-downloader --gui
 ```
 
 Paste one URL per line or import a `.txt` file, select the destination and transcription model,
-then choose **Start**. Cancellation takes effect between stages or while yt-dlp/Whisper reports
-progress; an FFmpeg conversion already in progress is allowed to finish safely.
+and optionally select **Audio only (skip video and transcription)** before choosing **Start**.
+Cancellation takes effect between stages or while yt-dlp/Whisper reports progress; an FFmpeg
+conversion already in progress is allowed to finish safely.
 
 ## Output layout
 
@@ -119,6 +132,9 @@ durations, and the transcription model.
 On a rerun, the application checks the media container, duration, transcript contents, and model
 name before skipping work. Changing from `small.en` to `medium.en` reuses the video and MP3 but
 creates a new transcript with the selected model.
+
+Audio-only jobs contain the MP3 and metadata files only. They do not download or retain an MP4 and
+do not load a Whisper model or create a transcript.
 
 When processing multiple URLs, a failure is reported for that job and the remaining URLs continue.
 The CLI returns a nonzero exit code if any job fails.

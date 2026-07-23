@@ -35,9 +35,9 @@ logger = logging.getLogger(__name__)
 class JobResult:
     url: str
     directory: Path
-    video: Path
+    video: Path | None
     audio: Path
-    transcript: Path
+    transcript: Path | None
     skipped_stages: tuple[str, ...]
 
 
@@ -72,6 +72,7 @@ class Pipeline:
         job_started = time.perf_counter()
         logger.info("event=job_start url=%s", safe_url)
         require_media_tools()
+        self.downloader.validate_dependencies()
         self._prepare_output_root()
         self._check_cancelled()
 
@@ -80,9 +81,13 @@ class Pipeline:
         title = str(info.get("title") or info.get("id") or "video")
         paths = JobPaths.create(self.settings.output_dir, title, url)
         paths.directory.mkdir(parents=True, exist_ok=True)
-        state = JobState(paths.metadata, initial_state(url, info, paths))
+        mode = "audio_only" if self.settings.audio_only else "full"
+        state = JobState(paths.metadata, initial_state(url, info, paths, mode=mode))
         state.save()
         skipped: list[str] = []
+
+        if self.settings.audio_only:
+            return self._process_audio_only(url, safe_url, info, paths, state, job_started)
 
         self._check_cancelled()
         if valid_video(paths.video):
@@ -180,6 +185,60 @@ class Pipeline:
         )
         logger.info(
             "event=job_complete url=%s video_id=%s elapsed_seconds=%.3f skipped=%s",
+            safe_url,
+            info.get("id", "unknown"),
+            time.perf_counter() - job_started,
+            ",".join(skipped) or "none",
+        )
+        return result
+
+    def _process_audio_only(
+        self,
+        url: str,
+        safe_url: str,
+        info: dict[str, Any],
+        paths: JobPaths,
+        state: JobState,
+        job_started: float,
+    ) -> JobResult:
+        self._check_cancelled()
+        expected_duration = info.get("duration")
+        if valid_audio(paths.audio, expected_duration=expected_duration):
+            skipped = ("audio",)
+            if not state.stage_complete("audio"):
+                state.mark_complete("audio", duration_seconds=media_duration(paths.audio))
+            self._emit(url, "Skipping completed audio", 1.0)
+            logger.info("event=stage_skip stage=audio video_id=%s", info.get("id", "unknown"))
+        else:
+            skipped = ()
+            stage_started = time.perf_counter()
+            logger.info("event=stage_start stage=audio video_id=%s", info.get("id", "unknown"))
+            state.mark_incomplete("audio")
+            self.downloader.download_audio(
+                url,
+                paths.audio,
+                quality=self.settings.mp3_quality,
+                progress=lambda message, ratio: self._emit(url, message, ratio),
+                cancel_event=self.cancel_event,
+            )
+            state.mark_complete("audio", duration_seconds=media_duration(paths.audio))
+            self._emit(url, "Audio complete", 1.0)
+            logger.info(
+                "event=stage_complete stage=audio video_id=%s elapsed_seconds=%.3f",
+                info.get("id", "unknown"),
+                time.perf_counter() - stage_started,
+            )
+
+        result = JobResult(
+            url=url,
+            directory=paths.directory,
+            video=None,
+            audio=paths.audio,
+            transcript=None,
+            skipped_stages=skipped,
+        )
+        logger.info(
+            "event=job_complete url=%s video_id=%s mode=audio_only elapsed_seconds=%.3f skipped=%s",
             safe_url,
             info.get("id", "unknown"),
             time.perf_counter() - job_started,
