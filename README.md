@@ -115,8 +115,13 @@ yt-downloader-gui
 yt-downloader --gui
 ```
 
-Paste one URL per line or import a `.txt` file, select the destination and transcription model,
-and optionally select **Audio only (skip video and transcription)** before choosing **Start**.
+Paste one URL per line or import a `.txt` file. To build the list from a creator, paste their
+YouTube profile or channel URL (for example, `https://www.youtube.com/@handle`) and choose
+**Load published videos**. The app reads the profile without downloading media and adds every
+available published video URL to the multiline URL field, preserving URLs already there.
+
+Select the destination and transcription model, and optionally select
+**Audio only (skip video and transcription)** before choosing **Start**.
 Cancellation takes effect between stages or while yt-dlp/Whisper reports progress; an FFmpeg
 conversion already in progress is allowed to finish safely.
 
