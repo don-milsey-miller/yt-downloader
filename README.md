@@ -19,6 +19,7 @@ skipped on later runs.
 - Includes a Windows desktop GUI.
 - Retains Unicode letters while creating snake-case, Windows-safe names.
 - Saves per-job metadata and resumes without repeating valid completed work.
+- Pauses a multi-URL GUI queue safely between videos and resumes it after an app restart.
 - Uses configurable request pacing and conservative single-fragment downloads to reduce rate-limit
   pressure.
 
@@ -119,6 +120,11 @@ and optionally select **Audio only (skip video and transcription)** before choos
 Cancellation takes effect between stages or while yt-dlp/Whisper reports progress; an FFmpeg
 conversion already in progress is allowed to finish safely.
 
+For multiple URLs, **Pause** records a pause request while the current video continues safely. At
+the next job boundary the status changes to **Paused**, the remaining queue is saved, and the
+button changes to **Resume**. The saved queue remains available after closing and reopening the
+GUI. **Cancel** still stops the active work and discards the queue.
+
 Open **File → Settings** to adjust request pacing without adding controls to the main application
 window. The dialog saves its values under `%LOCALAPPDATA%\yt_downloader\settings.json`. Its
 defaults match yt-dlp's conservative sleep preset. An optional User-Agent should come from the
@@ -163,6 +169,9 @@ Logs rotate at 5 MB with five backups. They record application versions, stage t
 model loading, transcription progress, yt-dlp warnings, FFmpeg failures, and unexpected exception
 tracebacks. Tracking and sharing parameters are removed from logged YouTube URLs. The GUI provides
 **Open logs** and **Export log…** buttons; CLI failures also print the log location.
+
+GUI queue checkpoints are stored separately at `%LOCALAPPDATA%\yt_downloader\queue.json` and are
+removed automatically when a queue completes or is cancelled.
 
 ## Development
 

@@ -16,7 +16,7 @@ def default_output_dir() -> Path:
 
 
 def default_config_dir() -> Path:
-    """Return the per-user directory for persistent preferences."""
+    """Return the per-user directory for preferences and queue checkpoints."""
     local_app_data = os.environ.get("LOCALAPPDATA")
     root = Path(local_app_data) if local_app_data else Path.home() / ".config"
     return root / "yt_downloader"
@@ -24,6 +24,10 @@ def default_config_dir() -> Path:
 
 def default_settings_path() -> Path:
     return default_config_dir() / "settings.json"
+
+
+def default_queue_path() -> Path:
+    return default_config_dir() / "queue.json"
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,9 +3,30 @@ from pathlib import Path
 from youtube_downloader.state import (
     JobPaths,
     JobState,
+    QueueCheckpoint,
     initial_state,
     valid_audio,
 )
+
+
+def test_queue_checkpoint_pauses_and_resumes_at_job_boundaries(tmp_path: Path) -> None:
+    checkpoint = QueueCheckpoint(tmp_path / "queue.json")
+    urls = ["https://youtu.be/one", "https://youtu.be/two", "https://youtu.be/three"]
+    checkpoint.start(urls)
+
+    checkpoint.request_pause()
+    assert checkpoint.load()["status"] == "pause_requested"  # type: ignore[index]
+    assert checkpoint.advance() is True
+    checkpoint.mark_paused()
+
+    assert checkpoint.pending_urls() == urls[1:]
+    assert checkpoint.load()["status"] == "paused"  # type: ignore[index]
+
+    checkpoint.mark_running()
+    assert checkpoint.advance() is True
+    assert checkpoint.advance() is False
+    assert checkpoint.pending_urls() == []
+    assert not checkpoint.path.exists()
 
 
 def test_job_paths_are_snake_case_and_separate(tmp_path: Path) -> None:

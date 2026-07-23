@@ -47,8 +47,8 @@ information in bug reports.
 
 ## YouTube reports HTTP 429 or asks to confirm you are not a bot
 
-Stop the current downloads and wait before retrying. Repeated immediate retries usually increase
-the rate-limit pressure. Open **File → Settings** in the GUI, increase the request delay and the
+Stop or pause the queue and wait before retrying. Repeated immediate retries usually increase the
+rate-limit pressure. Open **File → Settings** in the GUI, increase the request delay and the
 minimum/maximum download delay, keep concurrent fragments at `1`, save, and retry later.
 
 If YouTube accepts normal requests in your browser but yt-dlp still receives a challenge, enter the
@@ -56,6 +56,13 @@ current User-Agent from that same browser. Update it when the browser updates. T
 not offer proxies or third-party bypass services. A persistent block or CAPTCHA must be resolved
 with YouTube; pacing reduces request pressure but cannot guarantee that a service will not rate
 limit an IP address.
+
+## A paused queue is waiting
+
+The GUI changes **Pause** to **Resume** only after the active video finishes and the queue
+checkpoint is safely written. Closing the app after that point is safe. On the next launch, choose
+**Resume** to continue the remaining URLs. Choosing **Cancel** while work is active intentionally
+discards the saved queue.
 
 ## The first transcription appears slow
 

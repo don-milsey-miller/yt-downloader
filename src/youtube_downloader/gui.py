@@ -15,6 +15,7 @@ from .config import Settings, load_settings, save_settings
 from .errors import AppError, ProcessingCancelled
 from .logging_config import active_log_path, configure_logging, flush_logs, sanitize_url
 from .pipeline import Pipeline
+from .state import QueueCheckpoint
 from .urls import collect_urls, read_url_file
 
 
@@ -26,6 +27,8 @@ class Application(tk.Tk):
         self.minsize(700, 520)
         self.events: queue.Queue[tuple[str, object]] = queue.Queue()
         self.cancel_event = threading.Event()
+        self.pause_event = threading.Event()
+        self.queue_checkpoint = QueueCheckpoint()
         self.worker: threading.Thread | None = None
         self.output_path: Path | None = None
         self.log_path = active_log_path()
@@ -46,6 +49,7 @@ class Application(tk.Tk):
         self.status_var = tk.StringVar(value="Ready")
         self._build_menu()
         self._build()
+        self._restore_checkpoint()
         self.after(100, self._poll_events)
 
     def _build(self) -> None:
@@ -98,6 +102,13 @@ class Application(tk.Tk):
             controls, text="Cancel", command=self._cancel, state=tk.DISABLED
         )
         self.cancel_button.pack(side=tk.LEFT, padx=8)
+        self.pause_button = ttk.Button(
+            controls,
+            text="Pause",
+            command=self._pause_or_resume,
+            state=tk.DISABLED,
+        )
+        self.pause_button.pack(side=tk.LEFT, padx=(0, 8))
         self.open_button = ttk.Button(
             controls,
             text="Open output folder",
@@ -257,18 +268,30 @@ class Application(tk.Tk):
             )
             return
 
+        if self.queue_checkpoint.pending_urls():
+            replace = messagebox.askyesno(
+                "Replace saved queue?",
+                "Starting these URLs will discard the queue currently waiting to resume. Continue?",
+                parent=self,
+            )
+            if not replace:
+                return
+
         try:
             settings = self._settings_from_form()
             save_settings(settings)
         except (OSError, ValueError) as exc:
             messagebox.showerror("Invalid settings", str(exc), parent=self)
             return
+        self.queue_checkpoint.start(urls)
         self._start_worker(urls, settings)
 
     def _start_worker(self, urls: list[str], settings: Settings) -> None:
         self.cancel_event.clear()
+        self.pause_event.clear()
         self.start_button.configure(state=tk.DISABLED)
         self.cancel_button.configure(state=tk.NORMAL)
+        self.pause_button.configure(text="Pause", state=tk.NORMAL)
         self.progress_bar.configure(mode="determinate", value=0)
         self.status_var.set("Starting…")
         self.worker = threading.Thread(
@@ -297,9 +320,20 @@ class Application(tk.Tk):
                     )
                     failures.append((url, str(exc)))
                     self.events.put(("job_error", (url, str(exc))))
+                has_more = self.queue_checkpoint.advance()
+                if self.pause_event.is_set() and has_more:
+                    self.queue_checkpoint.mark_paused()
+                    self.events.put(
+                        (
+                            "paused",
+                            (results, failures, len(self.queue_checkpoint.pending_urls())),
+                        )
+                    )
+                    return
             self.events.put(("complete", (results, failures)))
         except ProcessingCancelled:
             logging.getLogger(__name__).info("event=processing_cancelled")
+            self.queue_checkpoint.clear()
             self.events.put(("cancelled", None))
         except Exception as exc:
             logging.getLogger(__name__).exception("event=unexpected_gui_worker_error")
@@ -309,6 +343,33 @@ class Application(tk.Tk):
         self.cancel_event.set()
         self.status_var.set("Cancelling after the current external operation…")
         self.cancel_button.configure(state=tk.DISABLED)
+
+    def _pause_or_resume(self) -> None:
+        if self.worker is not None and self.worker.is_alive():
+            self.pause_event.set()
+            self.queue_checkpoint.request_pause()
+            self.status_var.set("Pause requested — finishing the current video…")
+            self.pause_button.configure(text="Pause requested…", state=tk.DISABLED)
+            self._append_log(
+                "Pause requested. The active video will finish before the queue is saved."
+            )
+            return
+
+        urls = self.queue_checkpoint.pending_urls()
+        if not urls:
+            self.queue_checkpoint.clear()
+            self.pause_button.configure(text="Pause", state=tk.DISABLED)
+            self.status_var.set("No saved queue")
+            return
+        try:
+            settings = self._settings_from_form()
+            save_settings(settings)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Invalid settings", str(exc), parent=self)
+            return
+        self.queue_checkpoint.mark_running()
+        self._append_log(f"Resuming {len(urls)} saved job(s).")
+        self._start_worker(urls, settings)
 
     def _poll_events(self) -> None:
         try:
@@ -331,6 +392,18 @@ class Application(tk.Tk):
                     self._append_log(f"Completed {len(results)} job(s); {len(failures)} failed.")
                     if results:
                         self._open_folder_button(results[-1].directory)
+                elif kind == "paused":
+                    results, failures, remaining = payload  # type: ignore[misc]
+                    self.progress_bar.stop()
+                    self.progress_bar.configure(mode="determinate", value=0)
+                    self.status_var.set(f"Paused — {remaining} job(s) saved")
+                    self.start_button.configure(state=tk.NORMAL)
+                    self.cancel_button.configure(state=tk.DISABLED)
+                    self.pause_button.configure(text="Resume", state=tk.NORMAL)
+                    self._append_log(
+                        f"Paused successfully. {remaining} job(s) saved for later; "
+                        f"{len(results)} completed and {len(failures)} failed this run."
+                    )
                 elif kind == "job_error":
                     url, detail = payload  # type: ignore[misc]
                     self._append_log(f"Failed: {url}\n{detail}")
@@ -353,6 +426,11 @@ class Application(tk.Tk):
         self.status_var.set(status)
         self.start_button.configure(state=tk.NORMAL)
         self.cancel_button.configure(state=tk.DISABLED)
+        self.pause_button.configure(text="Pause", state=tk.DISABLED)
+        pending = self.queue_checkpoint.pending_urls()
+        if status == "Failed" and pending:
+            self.status_var.set(f"Failed — {len(pending)} job(s) saved")
+            self.pause_button.configure(text="Resume", state=tk.NORMAL)
 
     def _settings_from_form(self) -> Settings:
         return Settings(
@@ -365,6 +443,16 @@ class Application(tk.Tk):
             concurrent_fragments=int(self.concurrent_fragments_var.get()),
             user_agent=self.user_agent_var.get(),
         ).normalized()
+
+    def _restore_checkpoint(self) -> None:
+        pending = self.queue_checkpoint.pending_urls()
+        if not pending:
+            return
+        self.status_var.set(f"Paused queue available — {len(pending)} job(s)")
+        self.pause_button.configure(text="Resume", state=tk.NORMAL)
+        self._append_log(
+            f"Found a saved queue with {len(pending)} pending job(s). Select Resume to continue."
+        )
 
     def _append_log(self, text: str) -> None:
         self.log.configure(state=tk.NORMAL)

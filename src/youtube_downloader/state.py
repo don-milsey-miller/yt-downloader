@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .config import default_queue_path
 from .media import media_duration
 from .naming import directory_name, snake_case
 
@@ -69,6 +70,92 @@ class JobState:
         temporary = self.path.with_suffix(".temporary.json")
         temporary.write_text(
             json.dumps(self.data, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        temporary.replace(self.path)
+
+
+class QueueCheckpoint:
+    """Durable boundary checkpoint for a sequential list of download jobs."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or default_queue_path()
+
+    def load(self) -> dict[str, Any] | None:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, TypeError):
+            return None
+        urls = data.get("urls")
+        next_index = data.get("next_index")
+        if (
+            not isinstance(urls, list)
+            or not urls
+            or not all(isinstance(url, str) for url in urls)
+            or not isinstance(next_index, int)
+            or next_index < 0
+            or next_index > len(urls)
+        ):
+            return None
+        return data
+
+    def start(self, urls: list[str]) -> None:
+        self._save(
+            {
+                "schema_version": 1,
+                "status": "running",
+                "urls": list(urls),
+                "next_index": 0,
+                "updated_at": datetime.now(UTC).isoformat(),
+            }
+        )
+
+    def request_pause(self) -> None:
+        self._update_status("pause_requested")
+
+    def mark_paused(self) -> None:
+        self._update_status("paused")
+
+    def mark_running(self) -> None:
+        self._update_status("running")
+
+    def advance(self) -> bool:
+        data = self.load()
+        if data is None:
+            return False
+        data["next_index"] += 1
+        data["updated_at"] = datetime.now(UTC).isoformat()
+        if data["next_index"] >= len(data["urls"]):
+            self.clear()
+            return False
+        self._save(data)
+        return True
+
+    def pending_urls(self) -> list[str]:
+        data = self.load()
+        if data is None:
+            return []
+        return list(data["urls"][data["next_index"] :])
+
+    def clear(self) -> None:
+        try:
+            self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def _update_status(self, status: str) -> None:
+        data = self.load()
+        if data is None:
+            return
+        data["status"] = status
+        data["updated_at"] = datetime.now(UTC).isoformat()
+        self._save(data)
+
+    def _save(self, data: dict[str, Any]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(".temporary.json")
+        temporary.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         temporary.replace(self.path)
