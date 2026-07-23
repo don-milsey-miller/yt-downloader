@@ -3,7 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from youtube_downloader.downloader import Downloader, detect_javascript_runtime
+from youtube_downloader.downloader import (
+    Downloader,
+    _download_failure,
+    detect_javascript_runtime,
+)
 from youtube_downloader.errors import DependencyError
 
 
@@ -138,3 +142,29 @@ def test_audio_download_uses_audio_stream_and_mp3_postprocessor(
             "preferredquality": "2",
         }
     ]
+
+
+def test_rate_control_options_use_conservative_defaults_and_custom_user_agent() -> None:
+    downloader = Downloader(js_runtimes={"node": {}}, user_agent="Mozilla/5.0 test")
+
+    metadata_options = downloader._rate_control_options(include_download_delay=False)
+    download_options = downloader._rate_control_options(include_download_delay=True)
+
+    assert metadata_options == {
+        "sleep_interval_requests": 0.75,
+        "http_headers": {"User-Agent": "Mozilla/5.0 test"},
+    }
+    assert download_options == {
+        "sleep_interval_requests": 0.75,
+        "sleep_interval": 10.0,
+        "max_sleep_interval": 20.0,
+        "http_headers": {"User-Agent": "Mozilla/5.0 test"},
+    }
+
+
+def test_rate_limit_error_has_actionable_guidance() -> None:
+    error = _download_failure("Video download failed", RuntimeError("HTTP Error 429"))
+
+    assert "rate limiting" in str(error)
+    assert "increase the saved" in str(error)
+    assert "User-Agent" in str(error)

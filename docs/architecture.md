@@ -24,6 +24,7 @@ yt-dlp  FFmpeg  faster-whisper
 - `media.py` validates media, guarantees an MP4 container, and extracts MP3 audio.
 - `transcriber.py` lazily loads one Whisper model and writes UTF-8 paragraphs atomically.
 - `state.py` owns paths, metadata persistence, and completed-artifact validation.
+- `config.py` validates and atomically persists user-editable request-pacing settings.
 - `pipeline.py` coordinates the stages and is the only service used by both interfaces.
 
 Audio-only mode takes a short path after metadata retrieval: yt-dlp selects the best audio stream,
@@ -61,6 +62,14 @@ complete.
 The CLI runs synchronously. The GUI runs the pipeline on a worker thread and sends progress through
 a queue; Tk widgets are accessed only by the main thread. A shared cancellation event is checked
 between stages and during downloader/transcriber progress.
+
+## Request pacing
+
+The downloader passes yt-dlp a delay between extraction requests, a randomized minimum/maximum
+delay before downloads, and a fragment-concurrency limit. Conservative defaults are 0.75 seconds,
+10–20 seconds, and one fragment. An optional user-provided User-Agent is sent as an HTTP header.
+Rate-limit and bot-challenge error text is recognized and replaced with actionable local guidance.
+No proxy, cookie extraction, or external bypass mechanism is implemented.
 
 ## Security boundaries
 

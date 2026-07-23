@@ -51,7 +51,14 @@ class Pipeline:
         self.settings = settings.normalized()
         self.progress = progress
         self.cancel_event = cancel_event or Event()
-        self.downloader = Downloader(max_height=self.settings.max_height)
+        self.downloader = Downloader(
+            max_height=self.settings.max_height,
+            request_delay_seconds=self.settings.request_delay_seconds,
+            min_download_delay_seconds=self.settings.min_download_delay_seconds,
+            max_download_delay_seconds=self.settings.max_download_delay_seconds,
+            concurrent_fragments=self.settings.concurrent_fragments,
+            user_agent=self.settings.user_agent,
+        )
         self.transcriber = Transcriber(
             model_name=self.settings.model_name,
             device=self.settings.device,

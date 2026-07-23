@@ -11,7 +11,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from .config import Settings, default_output_dir
+from .config import Settings, load_settings, save_settings
 from .errors import AppError, ProcessingCancelled
 from .logging_config import active_log_path, configure_logging, flush_logs, sanitize_url
 from .pipeline import Pipeline
@@ -30,10 +30,21 @@ class Application(tk.Tk):
         self.output_path: Path | None = None
         self.log_path = active_log_path()
 
-        self.output_var = tk.StringVar(value=str(default_output_dir()))
-        self.model_var = tk.StringVar(value="small.en")
-        self.audio_only_var = tk.BooleanVar(value=False)
+        saved = load_settings()
+        self.output_var = tk.StringVar(value=str(saved.output_dir))
+        self.model_var = tk.StringVar(value=saved.model_name)
+        self.audio_only_var = tk.BooleanVar(value=saved.audio_only)
+        self.request_delay_var = tk.StringVar(value=str(saved.request_delay_seconds))
+        self.min_download_delay_var = tk.StringVar(
+            value=str(saved.min_download_delay_seconds)
+        )
+        self.max_download_delay_var = tk.StringVar(
+            value=str(saved.max_download_delay_seconds)
+        )
+        self.concurrent_fragments_var = tk.StringVar(value=str(saved.concurrent_fragments))
+        self.user_agent_var = tk.StringVar(value=saved.user_agent)
         self.status_var = tk.StringVar(value="Ready")
+        self._build_menu()
         self._build()
         self.after(100, self._poll_events)
 
@@ -76,6 +87,7 @@ class Application(tk.Tk):
             text="Audio only (skip video and transcription)",
             variable=self.audio_only_var,
         ).grid(row=4, column=0, columnspan=2, sticky=tk.W, pady=(8, 0))
+
         options.columnconfigure(0, weight=1)
 
         controls = ttk.Frame(container)
@@ -102,6 +114,114 @@ class Application(tk.Tk):
         ttk.Label(container, text="Activity").pack(anchor=tk.W)
         self.log = tk.Text(container, height=12, state=tk.DISABLED, wrap=tk.WORD)
         self.log.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+
+    def _build_menu(self) -> None:
+        menu_bar = tk.Menu(self, tearoff=False)
+        file_menu = tk.Menu(menu_bar, tearoff=False)
+        file_menu.add_command(label="Settings…", command=self._open_settings)
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", command=self.destroy)
+        menu_bar.add_cascade(label="File", menu=file_menu)
+        self.configure(menu=menu_bar)
+
+    def _open_settings(self) -> None:
+        dialog = tk.Toplevel(self)
+        dialog.title("Settings")
+        dialog.transient(self)
+        dialog.resizable(False, False)
+
+        request_delay = tk.StringVar(value=self.request_delay_var.get())
+        minimum_delay = tk.StringVar(value=self.min_download_delay_var.get())
+        maximum_delay = tk.StringVar(value=self.max_download_delay_var.get())
+        concurrent_fragments = tk.StringVar(value=self.concurrent_fragments_var.get())
+        user_agent = tk.StringVar(value=self.user_agent_var.get())
+
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(
+            frame,
+            text="Request pacing",
+            font=("TkDefaultFont", 10, "bold"),
+        ).grid(row=0, column=0, columnspan=2, sticky=tk.W)
+        ttk.Label(
+            frame,
+            text=(
+                "Conservative pacing reduces request pressure but cannot prevent "
+                "every rate limit."
+            ),
+            wraplength=440,
+        ).grid(row=1, column=0, columnspan=2, sticky=tk.W, pady=(2, 12))
+
+        ttk.Label(frame, text="Delay between extraction requests (seconds)").grid(
+            row=2, column=0, sticky=tk.W, pady=4
+        )
+        ttk.Entry(frame, textvariable=request_delay, width=12).grid(
+            row=2, column=1, sticky=tk.EW, pady=4
+        )
+        ttk.Label(frame, text="Minimum delay before downloads (seconds)").grid(
+            row=3, column=0, sticky=tk.W, pady=4
+        )
+        ttk.Entry(frame, textvariable=minimum_delay, width=12).grid(
+            row=3, column=1, sticky=tk.EW, pady=4
+        )
+        ttk.Label(frame, text="Maximum delay before downloads (seconds)").grid(
+            row=4, column=0, sticky=tk.W, pady=4
+        )
+        ttk.Entry(frame, textvariable=maximum_delay, width=12).grid(
+            row=4, column=1, sticky=tk.EW, pady=4
+        )
+        ttk.Label(frame, text="Concurrent media fragments").grid(
+            row=5, column=0, sticky=tk.W, pady=4
+        )
+        ttk.Spinbox(
+            frame,
+            from_=1,
+            to=8,
+            textvariable=concurrent_fragments,
+            width=10,
+        ).grid(row=5, column=1, sticky=tk.EW, pady=4)
+        ttk.Label(frame, text="Browser User-Agent (optional)").grid(
+            row=6, column=0, columnspan=2, sticky=tk.W, pady=(12, 4)
+        )
+        ttk.Entry(frame, textvariable=user_agent, width=60).grid(
+            row=7, column=0, columnspan=2, sticky=tk.EW
+        )
+
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=8, column=0, columnspan=2, sticky=tk.E, pady=(16, 0))
+
+        def save_dialog() -> None:
+            try:
+                settings = Settings(
+                    output_dir=Path(self.output_var.get()),
+                    model_name=self.model_var.get(),
+                    audio_only=self.audio_only_var.get(),
+                    request_delay_seconds=float(request_delay.get()),
+                    min_download_delay_seconds=float(minimum_delay.get()),
+                    max_download_delay_seconds=float(maximum_delay.get()),
+                    concurrent_fragments=int(concurrent_fragments.get()),
+                    user_agent=user_agent.get(),
+                ).normalized()
+                path = save_settings(settings)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Could not save settings", str(exc), parent=dialog)
+                return
+            self.request_delay_var.set(str(settings.request_delay_seconds))
+            self.min_download_delay_var.set(str(settings.min_download_delay_seconds))
+            self.max_download_delay_var.set(str(settings.max_download_delay_seconds))
+            self.concurrent_fragments_var.set(str(settings.concurrent_fragments))
+            self.user_agent_var.set(settings.user_agent)
+            self.status_var.set("Settings saved")
+            self._append_log(f"Settings saved: {path}")
+            dialog.destroy()
+
+        ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side=tk.LEFT)
+        ttk.Button(buttons, text="Save", command=save_dialog).pack(side=tk.LEFT, padx=(8, 0))
+        frame.columnconfigure(0, weight=1)
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        dialog.grab_set()
+        dialog.wait_visibility()
+        dialog.focus_set()
 
     def _import_urls(self) -> None:
         selected = filedialog.askopenfilename(
@@ -137,16 +257,20 @@ class Application(tk.Tk):
             )
             return
 
+        try:
+            settings = self._settings_from_form()
+            save_settings(settings)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Invalid settings", str(exc), parent=self)
+            return
+        self._start_worker(urls, settings)
+
+    def _start_worker(self, urls: list[str], settings: Settings) -> None:
         self.cancel_event.clear()
         self.start_button.configure(state=tk.DISABLED)
         self.cancel_button.configure(state=tk.NORMAL)
         self.progress_bar.configure(mode="determinate", value=0)
         self.status_var.set("Starting…")
-        settings = Settings(
-            output_dir=Path(self.output_var.get()),
-            model_name=self.model_var.get(),
-            audio_only=self.audio_only_var.get(),
-        )
         self.worker = threading.Thread(
             target=self._run_pipeline,
             args=(urls, settings),
@@ -229,6 +353,18 @@ class Application(tk.Tk):
         self.status_var.set(status)
         self.start_button.configure(state=tk.NORMAL)
         self.cancel_button.configure(state=tk.DISABLED)
+
+    def _settings_from_form(self) -> Settings:
+        return Settings(
+            output_dir=Path(self.output_var.get()),
+            model_name=self.model_var.get(),
+            audio_only=self.audio_only_var.get(),
+            request_delay_seconds=float(self.request_delay_var.get()),
+            min_download_delay_seconds=float(self.min_download_delay_var.get()),
+            max_download_delay_seconds=float(self.max_download_delay_var.get()),
+            concurrent_fragments=int(self.concurrent_fragments_var.get()),
+            user_agent=self.user_agent_var.get(),
+        ).normalized()
 
     def _append_log(self, text: str) -> None:
         self.log.configure(state=tk.NORMAL)

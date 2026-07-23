@@ -1,6 +1,11 @@
 from pathlib import Path
 
-from youtube_downloader.state import JobPaths, JobState, initial_state, valid_audio
+from youtube_downloader.state import (
+    JobPaths,
+    JobState,
+    initial_state,
+    valid_audio,
+)
 
 
 def test_job_paths_are_snake_case_and_separate(tmp_path: Path) -> None:

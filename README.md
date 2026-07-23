@@ -19,6 +19,8 @@ skipped on later runs.
 - Includes a Windows desktop GUI.
 - Retains Unicode letters while creating snake-case, Windows-safe names.
 - Saves per-job metadata and resumes without repeating valid completed work.
+- Uses configurable request pacing and conservative single-fragment downloads to reduce rate-limit
+  pressure.
 
 ## Requirements
 
@@ -95,6 +97,11 @@ yt-downloader --output-dir D:\youtube_downloads --model medium.en "URL"
 
 Run `yt-downloader --help` for all options.
 
+The CLI defaults to 0.75 seconds between extraction requests, a randomized 10–20 second delay
+before each download, and one concurrent media fragment. Use `--request-delay`,
+`--min-download-delay`, `--max-download-delay`, and `--concurrent-fragments` to tune these values.
+`--user-agent` accepts the current User-Agent string from your own browser when needed.
+
 ## Desktop usage
 
 Start the desktop interface using either command:
@@ -111,6 +118,11 @@ Paste one URL per line or import a `.txt` file, select the destination and trans
 and optionally select **Audio only (skip video and transcription)** before choosing **Start**.
 Cancellation takes effect between stages or while yt-dlp/Whisper reports progress; an FFmpeg
 conversion already in progress is allowed to finish safely.
+
+Open **File → Settings** to adjust request pacing without adding controls to the main application
+window. The dialog saves its values under `%LOCALAPPDATA%\yt_downloader\settings.json`. Its
+defaults match yt-dlp's conservative sleep preset. An optional User-Agent should come from the
+user's current browser; the app does not use proxies or third-party anti-detection services.
 
 ## Output layout
 
