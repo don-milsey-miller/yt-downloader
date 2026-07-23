@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,18 @@ def test_missing_javascript_runtime_has_actionable_message(monkeypatch) -> None:
     monkeypatch.setattr("youtube_downloader.downloader.shutil.which", lambda _name: None)
 
     with pytest.raises(DependencyError, match="Node.js.*PATH.*Administrator rights"):
+        detect_javascript_runtime()
+
+
+def test_unresponsive_javascript_runtime_has_actionable_message(monkeypatch) -> None:
+    monkeypatch.setattr("youtube_downloader.downloader.shutil.which", lambda _name: "node")
+
+    def timeout(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired("node --version", 5)
+
+    monkeypatch.setattr("youtube_downloader.downloader.subprocess.run", timeout)
+
+    with pytest.raises(DependencyError, match="could not be started"):
         detect_javascript_runtime()
 
 

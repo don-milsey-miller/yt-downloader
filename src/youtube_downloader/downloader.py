@@ -35,7 +35,7 @@ def detect_javascript_runtime() -> dict[str, dict[str, str]]:
             text=True,
             timeout=5,
         )
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         raise DependencyError(
             f"Node.js was found at '{node_path}' but could not be started: {exc}"
         ) from exc
