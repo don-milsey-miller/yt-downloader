@@ -46,7 +46,12 @@ Confirm the external media tools are visible:
 ```powershell
 ffmpeg -version
 ffprobe -version
+node --version
 ```
+
+The application explicitly enables Node.js for yt-dlp. Install the current Node.js LTS release
+for your user account and restart the application if `node --version` is not recognized. No
+administrator privileges are required when using a per-user installation.
 
 The first transcription downloads the `small.en` model into the normal Hugging Face cache. Later
 runs reuse that local model.

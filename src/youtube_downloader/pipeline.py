@@ -72,6 +72,7 @@ class Pipeline:
         job_started = time.perf_counter()
         logger.info("event=job_start url=%s", safe_url)
         require_media_tools()
+        self.downloader.validate_dependencies()
         self._prepare_output_root()
         self._check_cancelled()
 
