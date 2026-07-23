@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from unittest.mock import Mock
 
 from youtube_downloader.logging_config import (
     YtDlpLogAdapter,
@@ -20,6 +21,27 @@ def test_sanitize_url_removes_tracking_parameters() -> None:
 def test_sanitize_message_redacts_embedded_url() -> None:
     message = "Failed https://youtu.be/abc123?si=secret"
     assert sanitize_message(message) == "Failed https://youtu.be/abc123"
+
+
+def test_sanitize_message_strips_ansi_escape_sequences() -> None:
+    message = "\x1b[0;32m[download]\x1b[0m Destination: demo.mp4"
+    assert sanitize_message(message) == "[download] Destination: demo.mp4"
+
+
+def test_yt_dlp_adapter_filters_percentage_progress_but_keeps_useful_events() -> None:
+    adapter = YtDlpLogAdapter()
+    adapter.logger = Mock()
+
+    adapter.debug("\x1b[0;94m[download]\x1b[0m 74.2% of 12.00MiB")
+    adapter.debug("[download] Destination: demo.mp4")
+    adapter.debug("[Merger] Merging formats into demo.mp4")
+
+    assert adapter.logger.debug.call_count == 2
+    messages = [call.args[1] for call in adapter.logger.debug.call_args_list]
+    assert messages == [
+        "[download] Destination: demo.mp4",
+        "[Merger] Merging formats into demo.mp4",
+    ]
 
 
 def test_rotating_file_log_captures_application_and_yt_dlp_events(tmp_path: Path) -> None:

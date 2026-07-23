@@ -40,3 +40,4 @@ def test_download_uses_1080p_first_and_regenerates_invalid_output(
     assert "height<=1080" in str(captured["format"])
     assert captured["merge_output_format"] == "mp4"
     assert captured["overwrites"] is True
+    assert captured["color"] == "no_color"
