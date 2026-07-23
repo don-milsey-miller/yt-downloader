@@ -15,6 +15,10 @@ from . import __version__
 LOGGER_NAME = "youtube_downloader"
 LOG_FILENAME = "yt_downloader.log"
 URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+ANSI_ESCAPE_PATTERN = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))"
+)
+DOWNLOAD_PROGRESS_PATTERN = re.compile(r"^\[download\]\s+\d+(?:\.\d+)?%")
 _configured_path: Path | None = None
 
 
@@ -83,7 +87,8 @@ def sanitize_url(url: str) -> str:
 
 
 def sanitize_message(message: str) -> str:
-    return URL_PATTERN.sub(lambda match: sanitize_url(match.group(0)), str(message))
+    without_ansi = ANSI_ESCAPE_PATTERN.sub("", str(message))
+    return URL_PATTERN.sub(lambda match: sanitize_url(match.group(0)), without_ansi)
 
 
 class YtDlpLogAdapter:
@@ -94,7 +99,10 @@ class YtDlpLogAdapter:
 
     def debug(self, message: str) -> None:
         # yt-dlp prefixes some informational messages with [debug].
-        self.logger.debug("event=yt_dlp message=%s", sanitize_message(message))
+        sanitized = sanitize_message(message)
+        if DOWNLOAD_PROGRESS_PATTERN.match(sanitized.strip()):
+            return
+        self.logger.debug("event=yt_dlp message=%s", sanitized)
 
     def warning(self, message: str) -> None:
         self.logger.warning("event=yt_dlp_warning message=%s", sanitize_message(message))

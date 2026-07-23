@@ -31,6 +31,7 @@ class Downloader:
     def fetch_metadata(self, url: str) -> dict[str, Any]:
         logger.info("event=metadata_start url=%s", sanitize_url(url))
         options = {
+            "color": "no_color",
             "quiet": True,
             "no_warnings": False,
             "noplaylist": True,
@@ -78,6 +79,7 @@ class Downloader:
                 progress("Merging video and audio", None)
 
         options = {
+            "color": "no_color",
             "format": selector,
             "outtmpl": output_template,
             "merge_output_format": "mp4",
