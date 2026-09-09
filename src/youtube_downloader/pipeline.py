@@ -112,6 +112,7 @@ class Pipeline:
                 paths.video,
                 progress=lambda message, ratio: self._emit(url, message, ratio),
                 cancel_event=self.cancel_event,
+                info=info,
             )
             state.mark_complete("video", duration_seconds=media_duration(paths.video))
             self._emit(url, "Video complete", 1.0)
@@ -227,6 +228,7 @@ class Pipeline:
                 quality=self.settings.mp3_quality,
                 progress=lambda message, ratio: self._emit(url, message, ratio),
                 cancel_event=self.cancel_event,
+                info=info,
             )
             state.mark_complete("audio", duration_seconds=media_duration(paths.audio))
             self._emit(url, "Audio complete", 1.0)

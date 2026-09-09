@@ -25,8 +25,9 @@ def test_metadata_explicitly_enables_selected_javascript_runtime(monkeypatch) ->
         def __exit__(self, *_args):
             return False
 
-        def extract_info(self, _url, download):
+        def extract_info(self, _url, download, process=True):
             assert not download
+            assert not process, "metadata must not apply yt-dlp's own format selection"
             return {"id": "abc", "title": "Demo"}
 
     monkeypatch.setattr(
@@ -231,3 +232,159 @@ def test_rate_limit_error_has_actionable_guidance() -> None:
     assert "rate limiting" in str(error)
     assert "increase the saved" in str(error)
     assert "User-Agent" in str(error)
+
+
+def test_forbidden_media_url_points_at_a_stale_yt_dlp() -> None:
+    error = _download_failure(
+        "Video download failed",
+        RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden"),
+    )
+
+    assert "HTTP 403" in str(error)
+    assert "yt-dlp[default]" in str(error)
+
+
+def test_forbidden_media_url_is_recognised_from_ffmpeg_wording() -> None:
+    error = _download_failure(
+        "Video download failed",
+        RuntimeError("Server returned 403 Forbidden (access denied)"),
+    )
+
+    assert "yt-dlp[default]" in str(error)
+
+
+def test_rate_limit_guidance_wins_over_the_forbidden_branch() -> None:
+    error = _download_failure(
+        "Video download failed",
+        RuntimeError("HTTP Error 429: Too Many Requests"),
+    )
+
+    assert "rate limiting" in str(error)
+    assert "yt-dlp[default]" not in str(error)
+
+
+class _RecordingYoutubeDL:
+    """Records how a download obtained its info dict."""
+
+    def __init__(self, options, calls):
+        self.options = options
+        self.calls = calls
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def _write_output(self):
+        Path(self.options["outtmpl"].replace("%(ext)s", "mp4")).write_bytes(b"downloaded")
+
+    def extract_info(self, _url, download, process=True):
+        self.calls.append("extract_info")
+        if download:
+            self._write_output()
+        return {"id": "abc", "title": "Demo", "ext": "mp4"}
+
+    def process_ie_result(self, info, download):
+        self.calls.append("process_ie_result")
+        assert download
+        assert "url" not in info, "reused metadata must carry no format selection residue"
+        self._write_output()
+        return {**info, "ext": "mp4"}
+
+    def prepare_filename(self, _result):
+        return self.options["outtmpl"].replace("%(ext)s", "mp4")
+
+
+def test_download_reuses_metadata_instead_of_querying_youtube_twice(
+    monkeypatch, tmp_path: Path
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        Downloader,
+        "_youtube_dl",
+        staticmethod(lambda options: _RecordingYoutubeDL(options, calls)),
+    )
+
+    Downloader(js_runtimes={"node": {}}).download(
+        "https://youtu.be/abc",
+        tmp_path / "demo.mp4",
+        info={"id": "abc", "title": "Demo", "formats": [{"format_id": "140"}]},
+    )
+
+    assert calls == ["process_ie_result"]
+
+
+def test_download_without_metadata_still_extracts(monkeypatch, tmp_path: Path) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        Downloader,
+        "_youtube_dl",
+        staticmethod(lambda options: _RecordingYoutubeDL(options, calls)),
+    )
+
+    Downloader(js_runtimes={"node": {}}).download("https://youtu.be/abc", tmp_path / "demo.mp4")
+
+    assert calls == ["extract_info"]
+
+
+def test_download_re_extracts_when_yt_dlp_reports_stale_metadata(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from yt_dlp.utils import ReExtractInfo
+
+    calls: list[str] = []
+
+    class StaleYoutubeDL(_RecordingYoutubeDL):
+        def process_ie_result(self, info, download):
+            self.calls.append("process_ie_result")
+            raise ReExtractInfo("player has expired", expected=True)
+
+    monkeypatch.setattr(
+        Downloader,
+        "_youtube_dl",
+        staticmethod(lambda options: StaleYoutubeDL(options, calls)),
+    )
+
+    Downloader(js_runtimes={"node": {}}).download(
+        "https://youtu.be/abc", tmp_path / "demo.mp4", info={"id": "abc"}
+    )
+
+    assert calls == ["process_ie_result", "extract_info"]
+
+
+def test_metadata_follows_a_watch_url_that_also_names_a_playlist(monkeypatch) -> None:
+    seen: list[str] = []
+
+    class RedirectingYoutubeDL:
+        def __init__(self, options):
+            self.options = options
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def extract_info(self, url, download, process=True):
+            assert not process
+            seen.append(url)
+            if "list=" in url:
+                return {"_type": "url", "url": "https://www.youtube.com/watch?v=abc"}
+            return {"id": "abc", "title": "Demo", "duration": 19}
+
+    monkeypatch.setattr(
+        Downloader,
+        "_youtube_dl",
+        staticmethod(lambda options: RedirectingYoutubeDL(options)),
+    )
+
+    info = Downloader(js_runtimes={"node": {}}).fetch_metadata(
+        "https://www.youtube.com/watch?v=abc&list=PL123"
+    )
+
+    assert info["title"] == "Demo"
+    assert seen == [
+        "https://www.youtube.com/watch?v=abc&list=PL123",
+        "https://www.youtube.com/watch?v=abc",
+    ]
