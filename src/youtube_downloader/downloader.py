@@ -72,6 +72,16 @@ def _download_failure(message: str, exc: Exception) -> AppError:
             "delays and optionally use the current User-Agent from your own browser. "
             f"Original error: {detail}"
         )
+    forbidden_markers = ("http error 403", "403 forbidden")
+    if any(marker in normalized for marker in forbidden_markers):
+        logger.warning("event=media_url_forbidden detail=%s", detail)
+        return AppError(
+            "YouTube refused the media URL (HTTP 403) after metadata was read successfully. "
+            "This normally means the installed yt-dlp release is older than YouTube's current "
+            "extraction requirements. Update it inside the virtual environment with "
+            "'python -m pip install --upgrade \"yt-dlp[default]\"', then retry. "
+            f"Original error: {detail}"
+        )
     return AppError(f"{message}: {detail}")
 
 
@@ -137,6 +147,52 @@ class Downloader:
             raise AppError("yt-dlp is not installed. Run: python -m pip install -e .") from exc
         return yt_dlp.YoutubeDL(options)
 
+    @staticmethod
+    def _re_extract_error() -> type[Exception]:
+        """Return the yt-dlp signal meaning 'this metadata is stale, extract again'."""
+        try:
+            from yt_dlp.utils import ReExtractInfo
+        except ImportError:  # pragma: no cover - older or partial yt-dlp installs
+            return ()  # type: ignore[return-value]
+        return ReExtractInfo
+
+    @staticmethod
+    def _extract_unprocessed(ydl: Any, url: str) -> Any:
+        """Extract a video without letting yt-dlp choose formats.
+
+        Format selection must happen exactly once, in the download that uses it. A selection
+        made here leaves a stale top-level media URL on the result, and reusing that for a
+        download whose selector disagrees makes YouTube answer HTTP 403. Everything this app
+        reads from metadata (id, title, uploader, duration, upload_date) is already present.
+
+        A watch URL that also names a playlist resolves to a reference rather than the video,
+        so follow it; the hop is bounded because only the referenced video is wanted.
+        """
+        info = ydl.extract_info(url, download=False, process=False)
+        for _ in range(3):
+            if not isinstance(info, dict) or info.get("_type") not in {"url", "url_transparent"}:
+                break
+            target = info.get("url")
+            if not isinstance(target, str) or not target:
+                break
+            info = ydl.extract_info(target, download=False, process=False)
+        return info
+
+    def _extract_for_download(self, ydl: Any, url: str, info: dict[str, Any] | None) -> Any:
+        """Download from an earlier extraction so one job queries YouTube once, not twice.
+
+        A shallow copy keeps yt-dlp from mutating the caller's metadata. yt-dlp signals stale
+        metadata with ReExtractInfo, and a fresh lookup is its documented answer, so that one
+        case falls back rather than failing the job.
+        """
+        if info is None:
+            return ydl.extract_info(url, download=True)
+        try:
+            return ydl.process_ie_result(dict(info), download=True)
+        except self._re_extract_error() as exc:
+            logger.info("event=metadata_reextract_required detail=%s", sanitize_message(str(exc)))
+            return ydl.extract_info(url, download=True)
+
     def fetch_metadata(self, url: str) -> dict[str, Any]:
         self.validate_dependencies()
         logger.info("event=metadata_start url=%s", sanitize_url(url))
@@ -152,10 +208,10 @@ class Downloader:
         }
         try:
             with self._youtube_dl(options) as ydl:
-                info = ydl.extract_info(url, download=False)
+                info = self._extract_unprocessed(ydl, url)
         except Exception as exc:
             raise _download_failure("Could not read YouTube metadata", exc) from None
-        if not info or info.get("_type") == "playlist":
+        if not info or info.get("_type") in {"playlist", "multi_video"}:
             raise AppError("The URL did not resolve to one YouTube video.")
         logger.info("event=metadata_complete video_id=%s", info.get("id", "unknown"))
         return info
@@ -195,6 +251,7 @@ class Downloader:
         destination: Path,
         progress: ProgressCallback | None = None,
         cancel_event: Event | None = None,
+        info: dict[str, Any] | None = None,
     ) -> Path:
         self.validate_dependencies()
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -241,7 +298,7 @@ class Downloader:
         }
         try:
             with self._youtube_dl(options) as ydl:
-                result = ydl.extract_info(url, download=True)
+                result = self._extract_for_download(ydl, url, info)
                 prepared = Path(ydl.prepare_filename(result))
         except ProcessingCancelled:
             raise
@@ -270,6 +327,7 @@ class Downloader:
         quality: int = 2,
         progress: ProgressCallback | None = None,
         cancel_event: Event | None = None,
+        info: dict[str, Any] | None = None,
     ) -> Path:
         """Download and convert the best audio stream without retaining a video file."""
         self.validate_dependencies()
@@ -315,7 +373,7 @@ class Downloader:
         }
         try:
             with self._youtube_dl(options) as ydl:
-                ydl.extract_info(url, download=True)
+                self._extract_for_download(ydl, url, info)
         except ProcessingCancelled:
             raise
         except Exception as exc:

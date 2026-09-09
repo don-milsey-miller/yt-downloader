@@ -45,6 +45,20 @@ your user account, open a new terminal, and restart the application. Administrat
 not required for a per-user installation. Do not submit cookies, passwords, or private account
 information in bug reports.
 
+## Metadata is read but the download fails with HTTP 403
+
+A job that logs `event=metadata_complete` and then fails with
+`unable to download video data: HTTP Error 403: Forbidden` is almost always a yt-dlp release that
+has fallen behind YouTube's current extraction requirements. Only the media URLs are rejected, so
+titles and durations still resolve, and other videos may keep working — YouTube enforces this per
+video. Update yt-dlp inside the virtual environment and retry:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --upgrade "yt-dlp[default]"
+```
+
+Raising the request or download delays does not help here; the request is refused, not throttled.
+
 ## YouTube reports HTTP 429 or asks to confirm you are not a bot
 
 Stop or pause the queue and wait before retrying. Repeated immediate retries usually increase the

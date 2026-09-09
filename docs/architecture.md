@@ -21,6 +21,9 @@ yt-dlp  FFmpeg  faster-whisper
 - `urls.py` collects, deduplicates, and validates YouTube URLs.
 - `naming.py` normalizes titles into Unicode-aware, Windows-safe snake case.
 - `downloader.py` retrieves metadata and selects 1080p-or-lower streams with a quality fallback.
+  Metadata is extracted without yt-dlp's own format selection and handed to the download stage, so
+  a job queries YouTube once rather than twice. Selecting formats twice would leave a stale media
+  URL on the result that YouTube answers with HTTP 403, so the download stage owns that choice.
 - `media.py` validates media, guarantees an MP4 container, and extracts MP3 audio.
 - `transcriber.py` lazily loads one Whisper model and writes UTF-8 paragraphs atomically.
 - `state.py` owns paths, metadata persistence, completed-artifact validation, and the GUI queue
