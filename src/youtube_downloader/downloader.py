@@ -76,10 +76,8 @@ def _download_failure(message: str, exc: Exception) -> AppError:
     if any(marker in normalized for marker in forbidden_markers):
         logger.warning("event=media_url_forbidden detail=%s", detail)
         return AppError(
-            "YouTube refused the media URL (HTTP 403) after metadata was read successfully. "
-            "This normally means the installed yt-dlp release is older than YouTube's current "
-            "extraction requirements. Update it inside the virtual environment with "
-            "'python -m pip install --upgrade \"yt-dlp[default]\"', then retry. "
+            "YouTube refused this download (HTTP 403). Check that the video is available. "
+            "If this keeps happening, run the latest Setup.exe to update the app and retry. "
             f"Original error: {detail}"
         )
     return AppError(f"{message}: {detail}")
@@ -90,9 +88,7 @@ def detect_javascript_runtime() -> dict[str, dict[str, str]]:
     node_path = shutil.which("node")
     if node_path is None:
         raise DependencyError(
-            "Node.js is required for reliable YouTube extraction. Install the current Node.js "
-            "LTS release for your user account, ensure 'node' is on PATH, and restart the app. "
-            "Administrator rights are not required."
+            "Node.js is missing. Run Setup.exe again to repair YT Downloader."
         )
     try:
         completed = subprocess.run(
@@ -105,12 +101,11 @@ def detect_javascript_runtime() -> dict[str, dict[str, str]]:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DependencyError(
-            f"Node.js was found at '{node_path}' but could not be started: {exc}"
+            f"Node.js could not be started. Run Setup.exe again to repair the app. {exc}"
         ) from exc
     if completed.returncode:
         raise DependencyError(
-            f"Node.js was found at '{node_path}' but 'node --version' failed. "
-            "Repair the Node.js installation or update PATH."
+            "Node.js failed its startup check. Run Setup.exe again to repair the app."
         )
     version = completed.stdout.strip() or completed.stderr.strip() or "unknown"
     logger.info("event=javascript_runtime_selected runtime=node version=%s", version)
@@ -145,7 +140,7 @@ class Downloader:
         try:
             import yt_dlp
         except ImportError as exc:
-            raise AppError("yt-dlp is not installed. Run: python -m pip install -e .") from exc
+            raise AppError("yt-dlp is missing. Run Setup.exe again to repair the app.") from exc
         return yt_dlp.YoutubeDL(options)
 
     @staticmethod

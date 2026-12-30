@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Event
 
 from .errors import AppError, ProcessingCancelled
+from .speech import check_cancelled, ensure_speech, prepare_model
 
 TranscriptionProgress = Callable[[str, float | None], None]
 logger = logging.getLogger(__name__)
@@ -21,7 +22,8 @@ class Transcriber:
         self.compute_type = compute_type
         self._model = None
 
-    def _load_model(self):
+    def _load_model(self, cancel_event: Event | None, progress: TranscriptionProgress | None):
+        check_cancelled(cancel_event)
         if self._model is not None:
             return self._model
         started = time.perf_counter()
@@ -31,22 +33,26 @@ class Transcriber:
             self.device,
             self.compute_type,
         )
+        if progress:
+            progress("Preparing transcript tools", None)
         try:
-            from faster_whisper import WhisperModel
-        except ImportError as exc:
-            raise AppError(
-                "faster-whisper is not installed. Run: python -m pip install -e ."
-            ) from exc
-        try:
+            WhisperModel = ensure_speech(cancel_event, progress)
+            prepare_model(self.model_name, cancel_event, progress)
+            check_cancelled(cancel_event)
+            if progress:
+                progress("Loading the English speech model", None)
             self._model = WhisperModel(
                 self.model_name,
                 device=self.device,
                 compute_type=self.compute_type,
+                local_files_only=True,
             )
+        except AppError:
+            raise
         except Exception as exc:
             logger.exception("event=model_load_failed model=%s", self.model_name)
             raise AppError(
-                f"Could not load transcription model '{self.model_name}': {exc}"
+                "Could not load the English speech model. Check your free disk space and try again."
             ) from exc
         logger.info(
             "event=model_load_complete model=%s elapsed_seconds=%.3f",
@@ -62,9 +68,8 @@ class Transcriber:
         cancel_event: Event | None = None,
         progress: TranscriptionProgress | None = None,
     ) -> Path:
-        if progress:
-            progress(f"Loading {self.model_name} model", None)
-        model = self._load_model()
+        model = self._load_model(cancel_event, progress)
+        check_cancelled(cancel_event)
         started = time.perf_counter()
         logger.info("event=transcription_start model=%s", self.model_name)
         try:
@@ -79,8 +84,7 @@ class Transcriber:
             text_segments: list[str] = []
             last_logged_percent = -10
             for segment in segments:
-                if cancel_event and cancel_event.is_set():
-                    raise ProcessingCancelled("Processing cancelled.")
+                check_cancelled(cancel_event)
                 text = segment.text.strip()
                 if text:
                     text_segments.append(text)
@@ -102,6 +106,7 @@ class Transcriber:
             logger.exception("event=transcription_failed model=%s", self.model_name)
             raise AppError(f"Transcription failed: {exc}") from exc
 
+        check_cancelled(cancel_event)
         paragraphs = _paragraphs(text_segments)
         if not paragraphs:
             raise AppError("Transcription completed but no English speech was detected.")

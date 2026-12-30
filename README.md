@@ -1,16 +1,19 @@
 # YT Downloader for Windows 11
 
-**[Open the one-page picture guide](docs/start-here.pdf)** · [Install with one PowerShell command](#install-and-launch)
+**[Download Setup.exe](https://github.com/don-milsey-miller/yt-downloader/releases/latest/download/Setup.exe)** · [Picture guide](docs/start-here.pdf) · [One PowerShell command](#install-from-main)
+
+**First time?** Double-click **Setup.exe** in Downloads. Wait for **YT Downloader** to open.
+Next time, double-click **YT Downloader** on the desktop.
 
 ## Your first download
 
 Pick one YouTube video you made or have permission to save.
 
 1. **Copy the link.** Open the video on YouTube. Under the video, click **Share**, then **Copy**.
-2. **Open the app.** Double-click **YT Downloader** on the desktop. If it’s already open, click its blue arrow icon at the bottom of your screen. Click **New download** on the left.
+2. **Open YT Downloader.** If it’s already open, click its blue arrow icon at the bottom of your screen. Click **New download** on the left.
 3. **Paste one link.** If you see old links, click **Clear** first. Click **Paste**. Look for **1** next to **Video links**.
-4. **Choose what to save.** Click **Audio only** to listen or **Video + audio** to watch. Leave **Save to** as it is.
-5. **Start the download.** Click **Start download** once. The **Queue** page opens. Keep the app open until you see **Complete** next to your video. This can take a few minutes.
+4. **Choose what to save.** Pick **Music only** to listen or **Video and music** to watch. Want the spoken words in a text file too? Check **Include transcript**.
+5. **Click Download once.** The **Queue** page opens. Keep the app open until you see **Complete** next to your video. This can take a few minutes.
 6. **Play your file.** Click **Open** next to your video. A folder opens. Double-click the file with `_audio` in its name to listen or `_video` to watch.
 
 **Want to play it again?** Click **History** on the left. Find the title, click **Open** and pick your file.
@@ -29,6 +32,7 @@ Pick one YouTube video you made or have permission to save.
 | I can’t find the app | Press the Windows key, type **YT Downloader** and click the app. |
 | **Clipboard is empty** or **Check your links** | Go back to the video. [Copy the link again](https://support.google.com/youtube/answer/57741?co=GENIE.Platform%3DDesktop&hl=en), then try step 3. |
 | **Waiting** or **In progress** | Give it a few minutes. The first video can take longer. |
+| **Transcript failed** | Click **Open** to find your music or video. You can try the transcript again later. |
 | **Failed** | Check that your internet works. If yours is the only video in the list, click **Retry failed** once. |
 | **Replace saved queue?** | Click **No** to keep the old list. |
 | A red **Check setup** message, a password box or another error | Stop here. Leave the message on screen to show a grown-up later. |
@@ -39,7 +43,20 @@ Pick one YouTube video you made or have permission to save.
 
 **For grown-ups · One-time setup · Windows 11 x64 · Internet required**
 
-Use the Windows account that will run the app. No GitHub account or administrator access is needed.
+Use the Windows account that will run the app. Setup handles all the tools for you.
+No GitHub account or administrator access is needed.
+
+1. [Download Setup.exe](https://github.com/don-milsey-miller/yt-downloader/releases/latest/download/Setup.exe).
+2. Open **Downloads** and double-click **Setup.exe**. Wait for the progress bar to finish.
+3. When the app opens, follow the [six steps](#your-first-download). The desktop shortcut
+   **YT Downloader - Start Here** opens the picture guide.
+
+The installer is unsigned. If Windows blocks it, ask the person who manages the PC to
+[review the setup instructions](docs/install-from-github.md#new-windows-11-pc).
+
+### Install from main
+
+For the latest source code, use this command. Skip this section if you ran Setup.exe.
 
 1. Press the **Windows** key, type **PowerShell** and open **Windows PowerShell**.
 2. Copy the whole line below. Click in PowerShell, press **Ctrl+V**, then **Enter**.
@@ -49,28 +66,35 @@ Use the Windows account that will run the app. No GitHub account or administrato
 & ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/don-milsey-miller/yt-downloader/main/scripts/bootstrap.ps1)))
 ```
 
-**Next time**, double-click **YT Downloader** on the desktop. Save the
-[picture guide](docs/start-here.pdf) there or print a copy for your child.
-
 The command runs this repository’s [setup script](scripts/bootstrap.ps1) from `main`.
-To update, close the app and run the same command again.
+It sets up Python, Node.js, FFmpeg, FFprobe and the app’s libraries for you.
+To update from `main`, close the app and run the same command again.
 
 [Back to the six steps](#your-first-download) · [Install from a ZIP](docs/install-from-github.md#install-from-a-zip) · [Help with setup](docs/troubleshooting.md)
 
 <details>
 <summary>More about formats, folders and downloading several videos</summary>
 
-**Video + audio** saves an MP4 video, an MP3 audio file and an English transcript.
-**Audio only** saves an MP3. For several videos, paste one link per line, use **Import file**
-for a UTF-8 text file or **Add channel** to bring in published video links. You can edit the list
-before starting. Check **Save to** and click **Start download** or press **Ctrl+Enter**.
+| Choice | Files you get |
+| --- | --- |
+| **Music only** | An MP3 audio file. This is the default on a new PC. |
+| **Video and music** | An MP4 video with sound and a separate MP3. |
+| **Include transcript** | An English text file with either choice. |
+
+The app remembers your last choice. If you previously saved videos with transcripts,
+uncheck **Include transcript** when you only want the video and music.
+
+For several videos, paste one link per line, use **Import file** for a UTF-8 text file
+or **Add channel** to bring in published video links. You can edit the list before starting.
+Check **Save to** and click **Download** or press **Ctrl+Enter**.
 
 The default folder is `%USERPROFILE%\Videos\yt_downloader`. Each video gets its own folder
 with a Windows-safe title, a short URL fingerprint and a metadata file. The app prefers video
 at or below 1080p and checks completed files before reusing them.
 
-The first transcript downloads the selected English speech model. Later runs use the local cache.
-Transcription runs on the CPU. **Audio only** skips the model download and transcription.
+The first time you request a transcript, the app downloads the speech tools and the selected
+English model. This takes extra time and disk space. Later transcripts reuse those files.
+The app converts speech to text locally on the CPU.
 
 | Page | What you can do |
 | --- | --- |
@@ -86,10 +110,9 @@ Transcription runs on the CPU. **Audio only** skips the model download and trans
 
 ## Update, repair or uninstall
 
-- **Update** by closing the app and rerunning the [one-line installer](#install-and-launch).
-  Rerunning an older ZIP reinstalls its version and refreshes libraries.
-- **Repair** by rerunning setup. With the [ZIP installer](docs/install-from-github.md#install-from-a-zip),
-  add `-ForcePortable` to use private copies of the tools even if Windows already has them.
+- **Update** by closing the app and running the [latest Setup.exe](https://github.com/don-milsey-miller/yt-downloader/releases/latest/download/Setup.exe).
+- **Repair** by closing the app and running **Setup.exe** again. You can download a fresh copy
+  from **Diagnostics → Get Setup.exe**.
 - **Remove** the app with **Uninstall YT Downloader** in Start. Downloads, model cache and user
   data are kept. Preferences, history, queue and logs live under `%LOCALAPPDATA%\yt_downloader`.
 
@@ -107,18 +130,22 @@ active version once per session.
 
 ```powershell
 $root = "$env:LOCALAPPDATA\Programs\YT Downloader"
-$versionDir = (Get-Content -LiteralPath "$root\active.txt" -Raw).Trim()
-$yt = "$root\$versionDir\Scripts\yt-downloader.exe"
-& $yt --help
+$versionDir = Join-Path $root (Get-Content -LiteralPath "$root\active.txt" -Raw).Trim()
+$python = Join-Path $versionDir 'python.exe'
+if (-not (Test-Path -LiteralPath $python)) { $python = Join-Path $versionDir 'Scripts\python.exe' }
+& $python -I -m youtube_downloader.cli --help
 ```
 
 ```powershell
-& $yt "https://www.youtube.com/watch?v=VIDEO_ID"
-& $yt --audio-only "URL_1" "URL_2"
-& $yt --url-file .\urls.txt --output-dir D:\Videos --model medium.en
-& $yt --gui
+& $python -I -m youtube_downloader.cli --no-transcript "https://www.youtube.com/watch?v=VIDEO_ID"
+& $python -I -m youtube_downloader.cli --audio-only "URL_1" "URL_2"
+& $python -I -m youtube_downloader.cli --audio-only --transcript "URL_1"
+& $python -I -m youtube_downloader.cli --url-file .\urls.txt --output-dir D:\Videos --model medium.en
+& $python -I -m youtube_downloader.cli --gui
 ```
 
+The CLI keeps its earlier defaults. It saves MP4, MP3 and a transcript unless you use
+`--audio-only` or `--no-transcript`. Add `--transcript` to `--audio-only` for MP3 plus text.
 The CLI accepts positional links and a URL file together. Empty lines and comments beginning
 with `#` in a file are ignored. Duplicate links are removed. Individual failures let other jobs
 continue and return a nonzero exit code. For pacing, see `--request-delay`, `--min-download-delay`,
@@ -138,7 +165,7 @@ py -3.12 -m venv .venv
 
 See the [architecture](docs/architecture.md), [product specification](SPEC.md) and
 [Windows release workflow](.github/workflows/release.yml). A matching version tag such as
-`v0.3.0` runs the checks and publishes the tested Windows source ZIP and its SHA-256 checksum.
+`v0.4.0` runs the release checks and publishes the Windows installer and source ZIP.
 
 </details>
 

@@ -27,7 +27,7 @@ def require_media_tools() -> None:
     if missing:
         raise DependencyError(
             f"Missing required executable(s): {', '.join(missing)}. "
-            "Install FFmpeg and ensure its bin directory is on PATH."
+            "Run Setup.exe again to repair the app."
         )
 
 

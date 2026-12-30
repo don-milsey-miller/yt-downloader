@@ -38,7 +38,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--audio-only",
         action="store_true",
-        help="Download MP3 audio without retaining video or creating a transcript",
+        help="Save MP3 without video. Add --transcript to also save the spoken words.",
+    )
+    parser.add_argument(
+        "--transcript",
+        action=argparse.BooleanOptionalAction,
+        help="Save an English transcript (default: on for video, off for --audio-only)",
     )
     parser.add_argument(
         "--request-delay",
@@ -102,6 +107,9 @@ def main(argv: list[str] | None = None) -> int:
             output_dir=args.output_dir,
             model_name=args.model,
             audio_only=args.audio_only,
+            include_transcript=(
+                args.transcript if args.transcript is not None else not args.audio_only
+            ),
             request_delay_seconds=args.request_delay,
             min_download_delay_seconds=args.min_download_delay,
             max_download_delay_seconds=args.max_download_delay,
@@ -114,7 +122,13 @@ def main(argv: list[str] | None = None) -> int:
         failures: list[tuple[str, str]] = []
         for url in urls:
             try:
-                results.append(pipeline.process(url))
+                result = pipeline.process(url)
+                if result.transcript_error:
+                    failures.append((url, result.transcript_error))
+                    print(f"Saved media in {result.directory}", file=sys.stderr)
+                    print(f"Error [{url}]: {result.transcript_error}", file=sys.stderr)
+                else:
+                    results.append(result)
             except ProcessingCancelled:
                 raise
             except AppError as exc:

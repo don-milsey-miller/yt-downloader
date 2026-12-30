@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -55,12 +56,19 @@ class DownloadPage(Page):
         self.update_count()
 
         self.output = output = card(self.body)
-        output.addWidget(label("Download format", "section"))
+        options = row()
+        options.addWidget(label("Download format", "section"), 1)
+        self.transcript = QCheckBox("Include transcript")
+        self.transcript.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.transcript.setToolTip("Save the spoken words in an English text file.")
+        self.transcript.setChecked(settings.include_transcript)
+        options.addWidget(self.transcript)
+        output.addLayout(options)
         formats = row(14)
-        self.bundle = FormatOption("video", "Video + audio", "MP4, MP3 and English transcript")
-        self.audio = FormatOption("audio", "Audio only", "MP3 file")
+        self.audio = FormatOption("audio", "Music only", "MP3")
+        self.bundle = FormatOption("video", "Video and music", "MP4 + MP3")
         group = QButtonGroup(self)
-        for option in (self.bundle, self.audio):
+        for option in (self.audio, self.bundle):
             group.addButton(option)
             formats.addWidget(option, 1)
         (self.audio if settings.audio_only else self.bundle).setChecked(True)
@@ -88,19 +96,19 @@ class DownloadPage(Page):
         footer = row(18)
         self.tip = label("", "small", True)
         footer.addWidget(self.tip, 1)
-        self.start = button("Start download", window.start, "download", "primary")
+        self.start = button("Download", window.start, "download", "primary")
         self.start.setMinimumWidth(193)
-        self.start.setToolTip("Start download (Ctrl+Enter)")
+        self.start.setToolTip("Download (Ctrl+Enter)")
         footer.addWidget(self.start)
         self.body.addLayout(footer)
-        self.audio.toggled.connect(self.update_tip)
+        self.transcript.toggled.connect(self.update_tip)
         self.update_tip()
 
     def update_tip(self) -> None:
         self.tip.setText(
-            "Only download content you own or have permission to use."
-            if self.audio.isChecked()
-            else "The first transcription needs a one-time model download."
+            "The first transcript needs an extra download. This may take a few minutes."
+            if self.transcript.isChecked()
+            else "Only download content you own or have permission to use."
         )
 
     def compact(self, height: int) -> None:
@@ -167,12 +175,14 @@ class QueuePage(Page):
         self.errors: dict[str, str] = {}
         self.index: dict[str, int] = {}
         self.done = 0
+        self.missing_text = 0
         self.controls(False, False)
 
     def populate(self, urls: list[str]) -> None:
         self.index = {url: i for i, url in enumerate(urls)}
         self.errors.clear()
         self.done = 0
+        self.missing_text = 0
         self.detail.clear()
         self.table.setRowCount(0)
         self.table.setRowCount(len(urls))
@@ -215,22 +225,28 @@ class QueuePage(Page):
             message += f"   {self.bar.value()}%"
         self.message.setText(message)
 
-    def failed(self, url: str, error: str) -> None:
+    def failed(self, url: str, error: str, status: str = "Failed") -> None:
         self.errors[url] = error
         index = self.index[url]
-        self.table.cell(index, 1, "Failed", RED)
+        self.table.cell(index, 1, status, RED)
         item = self.table.item(index, 1)
         item.setToolTip(error)
         item.setData(Qt.ItemDataRole.UserRole, url)
         self.detail.setText(error)
         self.detail.show()
 
-    def succeeded(self, url: str, title: str, folder: Path) -> None:
+    def saved(
+        self, url: str, title: str, folder: Path, transcript_error: str | None = None
+    ) -> None:
         index = self.index[url]
         self.table.cell(index, 0, title, INK)
-        self.table.cell(index, 1, "Complete", GREEN)
         self.table.folder(index, folder)
         self.done += 1
+        if transcript_error:
+            self.missing_text += 1
+            self.failed(url, transcript_error, "Transcript failed")
+        else:
+            self.table.cell(index, 1, "Complete", GREEN)
 
 
 class HistoryPage(Page):
@@ -243,7 +259,7 @@ class HistoryPage(Page):
         self.clear = button("Clear history", window.clear_history, role="flat")
         header.addWidget(self.clear)
         results.addLayout(header)
-        self.table = JobTable(["Video", "Format", "Completed", "Folder"], [118, 157, 88])
+        self.table = JobTable(["Video", "Format", "Completed", "Folder"], [140, 157, 88])
         results.addWidget(self.table)
         self.placeholder = label("Completed downloads will appear here.", "sub")
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -273,7 +289,7 @@ class SettingsPage(Page):
         self.model.addItem("Larger · Uses more memory and disk space", "medium.en")
         self.model.setCurrentIndex(int(settings.model_name == "medium.en"))
         transcript.addWidget(self.model)
-        transcript.addWidget(label("Applies to Video + audio only.", "small"))
+        transcript.addWidget(label("Used when you select Include transcript.", "small"))
         advanced = card(self.body)
         advanced.addWidget(label("Request pacing", "section"))
         advanced.addWidget(
@@ -325,6 +341,9 @@ class DiagnosticsPage(Page):
         check.addWidget(self.health, 1)
         self.recheck = button("Check again", window.check_tools, "retry")
         check.addWidget(self.recheck)
+        self.setup = button("Get Setup.exe", window.get_setup, "external")
+        self.setup.setToolTip("Download the latest installer to update or repair the app.")
+        check.addWidget(self.setup)
         tools.addLayout(check)
         activity = card(self.body, 1)
         bar = row()

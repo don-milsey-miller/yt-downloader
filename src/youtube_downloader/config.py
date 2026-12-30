@@ -40,7 +40,8 @@ class Settings:
     mp3_quality: int = 2
     device: str = "cpu"
     compute_type: str = "int8"
-    audio_only: bool = False
+    audio_only: bool = True
+    include_transcript: bool = False
     request_delay_seconds: float = 0.75
     min_download_delay_seconds: float = 10.0
     max_download_delay_seconds: float = 20.0
@@ -75,6 +76,7 @@ class Settings:
             device=self.device,
             compute_type=self.compute_type,
             audio_only=self.audio_only,
+            include_transcript=self.include_transcript,
             request_delay_seconds=request_delay,
             min_download_delay_seconds=minimum_delay,
             max_download_delay_seconds=maximum_delay,
@@ -90,10 +92,13 @@ def load_settings(path: Path | None = None) -> Settings:
         data = json.loads(settings_path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             return Settings()
+        # Version 0.3 included a transcript with every saved video preference.
+        audio_only = bool(data.get("audio_only", True))
         return Settings(
             output_dir=Path(data.get("output_dir", default_output_dir())),
             model_name=str(data.get("model_name", "small.en")),
-            audio_only=bool(data.get("audio_only", False)),
+            audio_only=audio_only,
+            include_transcript=bool(data.get("include_transcript", not audio_only)),
             request_delay_seconds=float(data.get("request_delay_seconds", 0.75)),
             min_download_delay_seconds=float(data.get("min_download_delay_seconds", 10.0)),
             max_download_delay_seconds=float(data.get("max_download_delay_seconds", 20.0)),
@@ -109,10 +114,11 @@ def save_settings(settings: Settings, path: Path | None = None) -> Path:
     normalized = settings.normalized()
     settings_path = path or default_settings_path()
     data: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": 2,
         "output_dir": str(normalized.output_dir),
         "model_name": normalized.model_name,
         "audio_only": normalized.audio_only,
+        "include_transcript": normalized.include_transcript,
         "request_delay_seconds": normalized.request_delay_seconds,
         "min_download_delay_seconds": normalized.min_download_delay_seconds,
         "max_download_delay_seconds": normalized.max_download_delay_seconds,

@@ -9,8 +9,8 @@ from dataclasses import replace
 from pathlib import Path
 from threading import Thread
 
-from PySide6.QtCore import QLockFile, Qt, Signal, Slot
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtCore import QLockFile, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -30,17 +30,19 @@ from . import __version__
 from .appearance import BLUE, GREEN, INK, MUTED, RED, STYLE, icon
 from .config import default_config_dir, load_settings, save_settings
 from .downloader import Downloader, detect_javascript_runtime
-from .errors import AppError
+from .errors import AppError, DependencyError
 from .history import Entry, History
 from .logging_config import active_log_path, configure_logging, flush_logs, sanitize_message
 from .media import require_media_tools
 from .pages import DiagnosticsPage, DownloadPage, HistoryPage, QueuePage, SettingsPage
 from .queue_runner import QueueRunner
+from .repair import repair_tools
 from .state import QueueCheckpoint
 from .urls import collect_urls, read_url_file, validate_youtube_profile_url
 from .widgets import button, label, open_folder, row, rule
 
 logger = logging.getLogger(__name__)
+SETUP_URL = "https://github.com/don-milsey-miller/yt-downloader/releases/latest/download/Setup.exe"
 NAV = (
     ("New download", "add"),
     ("Queue", "queue"),
@@ -174,17 +176,29 @@ class Application(QMainWindow):
             == choice.Yes
         )
 
+    def get_setup(self) -> None:
+        if not QDesktopServices.openUrl(QUrl(SETUP_URL)):
+            self.warn("Could not open your browser", f"Download Setup.exe from {SETUP_URL}")
+
     def check_tools(self) -> None:
         if self.checking:
             return
         self.checking = True
+        self.sync_actions()
         self.diag.recheck.setEnabled(False)
         self.set_health("Checking tools…", MUTED)
 
         def check() -> None:
             try:
-                require_media_tools()
-                detect_javascript_runtime()
+                try:
+                    require_media_tools()
+                    detect_javascript_runtime()
+                except DependencyError:
+                    self.events.emit("repairing", None)
+                    if not repair_tools():
+                        raise
+                    require_media_tools()
+                    detect_javascript_runtime()
             except Exception as exc:
                 self.events.emit("health", str(exc))
             else:
@@ -273,7 +287,7 @@ class Application(QMainWindow):
         form.feedback.setText("Settings saved")
 
     def sync_actions(self) -> None:
-        idle = not self.lookup and self.runner is None
+        idle = not self.checking and not self.lookup and self.runner is None
         self.home.start.setEnabled(idle)
         self.home.channel.setEnabled(idle)
         self.queue.resume.setEnabled(idle)
@@ -294,9 +308,9 @@ class Application(QMainWindow):
         self.run_jobs(self.checkpoint.pending_urls(), resume=True)
 
     def retry(self) -> None:
-        self.run_jobs(list(self.queue.errors))
+        self.run_jobs(list(self.queue.errors), retry=True)
 
-    def run_jobs(self, urls: list[str], resume: bool = False) -> None:
+    def run_jobs(self, urls: list[str], *, resume: bool = False, retry: bool = False) -> None:
         if self.runner or self.lookup or not urls:
             return
         if (
@@ -309,11 +323,16 @@ class Application(QMainWindow):
         ):
             return
         try:
-            selected = replace(
-                self.settings,
-                output_dir=Path(self.home.path.text()),
-                audio_only=self.home.audio.isChecked(),
-            ).normalized()
+            selected = replace(self.settings, output_dir=Path(self.home.path.text()))
+            if resume:
+                selected = self.checkpoint.resume_settings(selected)
+            elif not retry:
+                selected = replace(
+                    selected,
+                    audio_only=self.home.audio.isChecked(),
+                    include_transcript=self.home.transcript.isChecked(),
+                )
+            selected = selected.normalized()
         except (OSError, ValueError) as exc:
             self.warn("Check your output folder", str(exc))
             return
@@ -356,15 +375,15 @@ class Application(QMainWindow):
     @Slot(str, object)
     def on_event(self, kind: str, data) -> None:
         q = self.queue
-        if kind == "health":
+        if kind == "repairing":
+            self.set_health("Repairing tools…", MUTED)
+            self.diag.health.setText("Restoring missing tools. This can take a few minutes.")
+        elif kind == "health":
             self.checking = False
+            self.sync_actions()
             self.diag.recheck.setEnabled(True)
             self.set_health("Check setup" if data else "Tools ready", RED if data else GREEN)
-            self.diag.health.setText(
-                f"{data}\nRun the installer again to repair missing tools."
-                if data
-                else "FFmpeg, FFprobe and Node.js are available."
-            )
+            self.diag.health.setText(data or "FFmpeg, FFprobe and Node.js are available.")
             self.diag.events.appendPlainText(self.diag.health.text())
         elif kind in ("channel", "channel_error"):
             self.lookup = False
@@ -392,10 +411,12 @@ class Application(QMainWindow):
             url, detail = data
             q.failed(url, detail)
             self.diag.events.appendPlainText(sanitize_message(f"Failed {url}\n{detail}"))
-        elif kind == "job_success":
+        elif kind in ("job_success", "job_partial"):
             item = Entry.from_result(data)
-            q.succeeded(data.url, item.title, data.directory)
+            q.saved(data.url, item.title, data.directory, data.transcript_error)
             self.diag.events.appendPlainText(f"Saved {data.directory}")
+            if data.transcript_error:
+                self.diag.events.appendPlainText(sanitize_message(data.transcript_error))
             try:
                 self.history.record(item)
             except OSError as exc:
@@ -410,9 +431,17 @@ class Application(QMainWindow):
         self.sync_actions()
         q = self.queue
         pending = self.checkpoint.pending_urls()
-        count = f"{q.done} completed · {len(q.errors)} failed"
+        failed = len(q.errors) - q.missing_text
+        count = f"{q.done} saved · {failed} failed"
+        if q.missing_text:
+            count += f" · {q.missing_text} saved without a transcript"
         if outcome == "complete":
-            q.status.setText("Finished with errors" if q.errors else "Download complete")
+            if failed:
+                q.status.setText("Finished with errors")
+            elif q.missing_text:
+                q.status.setText("Media saved")
+            else:
+                q.status.setText("Download complete")
             q.message.setText(count)
         elif outcome == "paused":
             q.status.setText(f"Paused · {len(pending)} remaining")

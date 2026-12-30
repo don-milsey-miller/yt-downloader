@@ -1,6 +1,6 @@
 # Architecture
 
-YT Downloader 0.3.0 runs locally on Windows 11 x64. Both interfaces use one processing
+YT Downloader 0.4.0 runs locally on Windows 11 x64. Both interfaces use one processing
 pipeline for naming, media selection, output validation and transcription.
 
 ```text
@@ -12,7 +12,14 @@ CLI ─────────────────────────�
 
 ## Windows installation
 
-[Setup](../README.md#install-and-launch) runs as the current user. PowerShell loads
+[Setup](../README.md#install-and-launch) runs as the current user. The release installer is a
+Windows Forms executable built by `scripts/build-setup.ps1` using the .NET Framework compiler.
+It verifies the embedded archive, extracts it into a temporary directory, then starts the
+shared installer with `-Prebuilt`. Python, Node.js, the Qt libraries the app uses and the
+Python packages are prepared at build time. FFmpeg and FFprobe are checked or provisioned
+during installation. The desktop launches from `pythonw.exe` in the new app directory.
+
+For a source install, the one-line PowerShell command loads
 [`scripts/bootstrap.ps1`](../scripts/bootstrap.ps1) from the public `main` branch.
 The script uses Windows curl to download the `refs/heads/main` ZIP from GitHub over HTTPS
 without credentials. It extracts the archive into a temporary folder, runs `install.ps1`
@@ -23,11 +30,12 @@ and removes that folder on exit. An extracted release ZIP can run `install.ps1` 
 2. `scripts/Dependencies.ps1` looks for compatible Python 3.12 x64, Node.js 22 or newer,
    FFmpeg and FFprobe. It verifies pinned SHA-256 hashes before unpacking missing tools
    under `tools`. The `-ForcePortable` option skips system copies.
-3. Setup builds a fresh virtual environment in an `app-*` directory.
+3. Setup stages the prebuilt runtime or creates a virtual environment in a fresh `app-*` directory.
    `scripts/verify_install.py` configures the environment's process-local `PATH`, checks
    dependencies and initializes Qt offscreen.
 4. After verification, setup creates shortcuts, switches `active.txt` to the new directory
-   and starts the app. Rerunning setup with updated source replaces the previous environment.
+   and starts the app. If the desktop detects missing tools, `repair-tools.ps1` tries to
+   restore them and records the paths for the next launch. Rerunning setup with updated source replaces the previous environment.
    The installed `uninstall.ps1` removes the app, private tools and matching shortcuts.
 
 ## Desktop app and user data
@@ -61,8 +69,14 @@ output directory. CLI jobs use command-line settings and do not enter desktop hi
 - `transcriber.py` lazily loads one Whisper model and writes UTF-8 paragraphs atomically.
 - `state.py` owns job paths, metadata persistence and completed-file validation.
 
-In **Audio only**, yt-dlp selects the best audio stream and FFmpeg converts it directly to
-MP3. This path skips video processing and model loading.
+In **Music only**, yt-dlp selects the best audio stream and FFmpeg converts it directly to
+MP3. The desktop defaults to this mode without a transcript. Both formats can add a transcript.
+The CLI keeps its previous video-with-transcript default.
+
+On first use, `speech.py` checks for the speech extra or installs wheels in an isolated staging
+directory. A separate process validates the speech decoder before publishing its cache in the
+user data folder. The English model downloads separately. If the transcript fails, the queue
+offers a retry and still opens saved media. Existing settings and saved jobs retain their format.
 
 ## Video format policy
 
@@ -127,8 +141,10 @@ a source ZIP from tracked files with `git archive` and computes its SHA-256 chec
 A separate Windows job verifies the archive, installs private tools using Windows PowerShell
 5.1 into a path containing spaces, checks the installed version and entry points, updates
 using PowerShell 7 and uninstalls. Automatic launch and shortcuts are disabled in CI.
+A separate job builds Setup.exe, tests installation with a restricted PATH, removes a helper
+and verifies its automatic recovery. It also checks the first speech installation, upgrade and
+uninstall before making the executable available to the release workflow.
 
 For a `v*` tag, [the release workflow](../.github/workflows/release.yml) calls the same checks.
 The tag must match `pyproject.toml`. Only the publish job gets write permission, and it
-uploads the tested ZIP and checksum after the checks succeed.
-
+publishes the tested installer, source archive, both checksums and the picture guide.

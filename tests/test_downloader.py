@@ -105,7 +105,7 @@ def test_video_url_extraction_flattens_nested_lists_and_deduplicates() -> None:
 def test_missing_javascript_runtime_has_actionable_message(monkeypatch) -> None:
     monkeypatch.setattr("youtube_downloader.downloader.shutil.which", lambda _name: None)
 
-    with pytest.raises(DependencyError, match="Node.js.*PATH.*Administrator rights"):
+    with pytest.raises(DependencyError, match="Node.js.*Setup.exe"):
         detect_javascript_runtime()
 
 
@@ -234,14 +234,15 @@ def test_rate_limit_error_has_actionable_guidance() -> None:
     assert "User-Agent" in str(error)
 
 
-def test_forbidden_media_url_points_at_a_stale_yt_dlp() -> None:
+def test_forbidden_media_url_suggests_the_windows_update() -> None:
     error = _download_failure(
         "Video download failed",
         RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden"),
     )
 
     assert "HTTP 403" in str(error)
-    assert "yt-dlp[default]" in str(error)
+    assert "Setup.exe" in str(error)
+    assert "pip install" not in str(error)
 
 
 def test_forbidden_media_url_is_recognised_from_ffmpeg_wording() -> None:
@@ -250,7 +251,7 @@ def test_forbidden_media_url_is_recognised_from_ffmpeg_wording() -> None:
         RuntimeError("Server returned 403 Forbidden (access denied)"),
     )
 
-    assert "yt-dlp[default]" in str(error)
+    assert "Setup.exe" in str(error)
 
 
 def test_rate_limit_guidance_wins_over_the_forbidden_branch() -> None:
@@ -260,7 +261,7 @@ def test_rate_limit_guidance_wins_over_the_forbidden_branch() -> None:
     )
 
     assert "rate limiting" in str(error)
-    assert "yt-dlp[default]" not in str(error)
+    assert "Setup.exe" not in str(error)
 
 
 class _RecordingYoutubeDL:

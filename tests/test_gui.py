@@ -1,5 +1,6 @@
 """Exercise the desktop pages and real queued Qt signals without external services."""
 
+from dataclasses import replace
 from time import monotonic
 from unittest.mock import Mock, call
 
@@ -64,6 +65,9 @@ def open_window(qt, monkeypatch, tmp_path):
 def test_navigation_and_saved_preferences(open_window, tmp_path):
     window = open_window()
     assert window.home.isVisible()
+    assert window.home.audio.isChecked()
+    assert not window.home.transcript.isChecked()
+    assert window.home.start.text() == "Download"
     assert window.home.path.text() == str(tmp_path / "Videos" / "yt_downloader")
     pages = (window.home, window.queue, window.recent, window.preferences, window.diag)
     for index, page in enumerate(pages):
@@ -96,6 +100,10 @@ def test_diagnostics_recheck_after_missing_tool(open_window, monkeypatch):
     window.health.click()
     assert window.diag.isVisible()
     assert "Missing FFmpeg" in window.diag.health.text()
+    browser = Mock(return_value=True)
+    monkeypatch.setattr(gui.QDesktopServices, "openUrl", browser)
+    window.diag.setup.click()
+    assert browser.call_args.args[0].toString() == gui.SETUP_URL
     window.diag.recheck.click()
     wait_until_idle(window)
     assert tools.call_count == 2
@@ -133,6 +141,41 @@ def test_invalid_edit_during_channel_import_preserves_input_and_controls(open_wi
 def audio_result(root, url):
     folder = root / url.rsplit("/", 1)[-1]
     return JobResult(url, folder, None, folder / "clip_audio.mp3", None, ())
+
+
+def test_transcript_failure_keeps_open_history_and_retry(open_window, monkeypatch, tmp_path):
+    saved = replace(audio_result(tmp_path, FIRST), video=tmp_path / "clip_video.mp4")
+    process = Mock(
+        side_effect=[
+            replace(saved, transcript_error="Speech unavailable"),
+            replace(saved, transcript=tmp_path / "clip_transcript.txt"),
+        ]
+    )
+    monkeypatch.setattr(Pipeline, "process", process)
+    window = open_window()
+    window.home.urls.setPlainText(FIRST)
+    window.home.bundle.click()
+    window.home.transcript.click()
+    window.home.start.click()
+    wait_until_idle(window)
+    queue = window.queue
+    assert not load_settings().audio_only and load_settings().include_transcript
+    assert queue.status.text() == "Media saved"
+    assert queue.table.item(0, 1).text() == "Transcript failed"
+    assert queue.table.cellWidget(0, 2).text() == "Open"
+    assert queue.detail.text() == "Speech unavailable"
+    assert History().items[0].folder == str(saved.directory)
+    # Editing options for another job must not change what Retry failed retries.
+    window.home.audio.click()
+    window.home.transcript.click()
+    queue.retry.click()
+    wait_until_idle(window)
+    assert not load_settings().audio_only and load_settings().include_transcript
+    assert queue.table.item(0, 1).text() == "Complete"
+    assert not queue.errors and len(History().items) == 1
+    window.close()
+    reopened = open_window()
+    assert reopened.home.transcript.isChecked() and reopened.home.bundle.isChecked()
 
 
 def test_audio_batch_keeps_errors_visible_and_retries_only_failed_jobs(

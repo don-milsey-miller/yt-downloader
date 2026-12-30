@@ -3,20 +3,23 @@
 import os
 import sys
 import sysconfig
-import wave
-from io import BytesIO
 from pathlib import Path
 
 
 def configure_paths(media_dir: str, node_dir: str) -> None:
     # Applies to CLI and windowed entry points without editing the user's PATH.
     site = Path(sysconfig.get_path("purelib"))
-    prefix = ascii(os.pathsep.join((media_dir, node_dir, "")))
+    tool_paths = Path(sys.prefix) / "tool-paths.txt"
+    tool_paths.write_text(os.pathsep.join((media_dir, node_dir)), encoding="utf-8")
     # PySide ships the Visual C++ DLLs used by Whisper on PCs without the redistributable.
     # Keep the directory handle alive for this interpreter only.
     (site / "_yt_desktop_runtime.py").write_text(
-        f'import os\nos.environ["PATH"] = {prefix} + os.environ.get("PATH", "")\n'
-        f'_dlls = os.add_dll_directory({ascii(str(site / "PySide6"))})\n',
+        "import os, sys\nfrom pathlib import Path\n"
+        'tools = Path(sys.prefix) / "tool-paths.txt"\n'
+        "if tools.is_file():\n"
+        '    os.environ["PATH"] = tools.read_text(encoding="utf-8") + os.pathsep'
+        ' + os.environ.get("PATH", "")\n'
+        f"_dlls = os.add_dll_directory({ascii(str(site / 'PySide6'))})\n",
         encoding="ascii",
     )
     (site / "yt_downloader_tools.pth").write_text(
@@ -26,9 +29,8 @@ def configure_paths(media_dir: str, node_dir: str) -> None:
 
 
 def verify() -> None:
-    import onnxruntime  # noqa: F401
     import yt_dlp  # noqa: F401
-    from faster_whisper.audio import decode_audio
+    import yt_dlp_ejs  # noqa: F401
     from PySide6.QtWidgets import QApplication
 
     from youtube_downloader import __version__, gui
@@ -38,14 +40,7 @@ def verify() -> None:
 
     require_media_tools()
     detect_javascript_runtime()
-    # Test the actual Whisper/PyAV boundary without fetching a speech model or media.
-    sample = BytesIO()
-    with wave.open(sample, "wb") as recording:
-        recording.setparams((1, 2, 16000, 0, "NONE", ""))
-        recording.writeframes(bytes(3200))
-    sample.seek(0)
-    if len(decode_audio(sample)) != 1600:
-        raise RuntimeError("The speech decoder could not read the audio test.")
+    # The optional speech tools run their own decoder check before first use.
     app = QApplication(["YT Downloader", "-platform", "offscreen"])
     if not callable(gui.main) or not icon("brand").pixmap(256).save(
         str(Path(sys.prefix) / "download.ico")

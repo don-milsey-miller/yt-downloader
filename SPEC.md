@@ -1,12 +1,12 @@
 # yt-downloader Product and Technical Specification
 
-Applies to YT Downloader 0.3.0 for Windows 11 x64.
+Applies to YT Downloader 0.4.0 for Windows 11 x64.
 
 ## 1. Purpose
 
-YT Downloader processes authorized YouTube links locally. **Video + audio** produces an MP4,
-an MP3 and a plain-text English transcript. **Audio only** produces an MP3. Both modes save job
-metadata. The desktop app and command-line interface share the same processing pipeline.
+YT Downloader processes authorized YouTube links locally. **Music only** saves an MP3.
+**Video and music** saves an MP4 and an MP3. **Include transcript** optionally adds an English
+text file to either choice. Both modes save job metadata. The desktop app and command-line interface share the same processing pipeline.
 
 The application is intended for personal, local use. Users are responsible for ensuring they own
 or are authorized to download and process each video and for complying with YouTube's terms,
@@ -14,7 +14,7 @@ copyright, privacy requirements, and applicable law.
 
 ## 2. Goals
 
-The application MUST meet the following goals. Items 1–4 describe the default **Video + audio** mode.
+The application MUST meet the following goals. Steps 1–4 cover video with a transcript.
 
 1. Download a single YouTube video at a preferred maximum resolution of 1080p.
 2. Guarantee an MP4 output, using the highest available quality when no suitable 1080p-or-lower
@@ -39,7 +39,7 @@ The application MUST meet the following goals. Items 1–4 describe the default 
 - Internet access for setup, YouTube requests and the first download of each transcription model.
 - The installer provisions Python 3.12 x64, Node.js, FFmpeg and FFprobe. The Python package
   requires Python 3.11 or later for manual development environments.
-- The public installer MUST pull from `main` without a GitHub account, token, Git or GitHub CLI.
+- The PowerShell installer MUST pull from `main` without a GitHub account, token, Git or GitHub CLI.
 
 ### 3.2 Target workstation defaults
 
@@ -52,6 +52,10 @@ Transcription defaults to CPU execution with INT8 quantization and MUST NOT requ
 - Qt for Python (`PySide6-Essentials`) provides the desktop interface.
 
 ### 3.4 Installation, update and removal
+
+The Windows release MUST include a per-user Setup.exe with progress, prebuilt application
+libraries and a picture guide. It MUST check for compatible media tools and supply missing
+ones. The installer MUST keep the speech libraries out of the base package.
 
 The [setup command](README.md#install-and-launch) MUST work under a standard user account. Users with an
 extracted source ZIP can run the installer directly from its folder.
@@ -118,7 +122,7 @@ and combining marks. Other character runs become one underscore. The stem MUST t
 and trailing underscores, spaces and periods, fit within 80 characters, avoid reserved device
 names such as `con` and `lpt1`, and fall back to `video` if empty.
 
-A complete **Video + audio** job MUST produce the following files.
+A complete **Video and music** with a transcript job MUST produce the following files.
 
 ```text
 <stem>_video.mp4
@@ -127,8 +131,8 @@ A complete **Video + audio** job MUST produce the following files.
 <stem>_metadata.json
 ```
 
-**Audio only** writes the MP3 and metadata. It MUST leave previously completed video and
-transcript files intact.
+**Music only** writes the MP3 and metadata. Each format creates a transcript only when
+requested. Skipping a stage MUST leave previous video and transcript files intact.
 
 ### FR-6: Video selection and download
 
@@ -155,17 +159,23 @@ An MP4 MUST be considered valid only when it is nonempty and FFprobe returns a p
 
 ### FR-8: MP3 extraction
 
-In **Video + audio**, FFmpeg MUST derive the MP3 from the completed MP4 using `libmp3lame`
+In **Video and music**, FFmpeg MUST derive the MP3 from the completed MP4 using `libmp3lame`
 variable quality setting 2. The application MUST write to a temporary MP3 and atomically
 replace the final path only after FFprobe validates it.
 
-In **Audio only**, yt-dlp MUST select the best audio-only stream and use FFmpeg to convert it
+In **Music only**, yt-dlp MUST select the best audio-only stream and use FFmpeg to convert it
 to MP3. Reuse checks MUST compare its duration with the source duration when available.
 
 An MP3 MUST be nonempty and probeable. When the reference duration is available, the
 difference MUST be at most the greater of two seconds or 1% of that duration.
 
 ### FR-9: English transcription
+
+A fresh desktop install MUST default to **Music only** with **Include transcript** off. The
+CLI retains video with transcription and supports `--no-transcript` and `--audio-only`.
+The app MUST prepare speech tools and the selected model on the first transcript request.
+If transcription fails after saving media, the media MUST remain accessible for playback and
+the job MUST report the transcript error.
 
 The application MUST use these defaults for English transcription.
 
@@ -191,8 +201,8 @@ An empty transcription MUST be treated as a failed transcript stage.
 
 ### FR-10: Resume and skip behavior
 
-Each job MUST track `video`, `audio`, and `transcript` stages. **Audio only** runs the audio
-stage alone. Before skipping any stage, the application MUST validate the existing artifact.
+Each job MUST track `video`, `audio`, and `transcript` stages. **Music only** skips the video
+stage. The transcript stage runs only on request. Before skipping any stage, the application MUST validate the existing artifact.
 
 - A valid MP4 MUST skip the video stage.
 - A valid duration-matched MP3 MUST skip the audio stage.
@@ -240,6 +250,7 @@ yt-downloader [URL ...]
   --url-file PATH
   --output-dir PATH
   --audio-only
+  --transcript | --no-transcript
   --model {small.en,medium.en}
   --request-delay SECONDS
   --min-download-delay SECONDS
@@ -262,7 +273,7 @@ On processing failures, the CLI MUST print the diagnostic log path.
 
 ### FR-15: Desktop interface
 
-The installed GUI entry point MUST be `yt-downloader-gui`. The desktop interface MUST provide
+The desktop shortcut MUST launch the GUI without a console window. The desktop interface MUST provide
 five pages.
 
 | Page | Required behavior |
@@ -336,7 +347,7 @@ The desktop app stores `settings.json`, `queue.json`, `history.json` and the `lo
 under `%LOCALAPPDATA%\yt_downloader`. The queue file exists while jobs are pending. History
 records the title, format, local completion time and output folder.
 
-A **Video + audio** job uses a separate folder for each link.
+A **Video and music** job uses a separate folder for each link.
 
 ```text
 %USERPROFILE%\Videos\yt_downloader\
@@ -435,7 +446,7 @@ Each release must meet all acceptance criteria.
 
 The [release workflow](.github/workflows/release.yml) MUST publish only a version-matched
 `v*` tag after the [automated checks](.github/workflows/tests.yml) pass. It publishes the
-tested Windows source ZIP and its SHA-256 checksum. An interactive launch and an authorized
+tested Windows installer, source ZIP, SHA-256 checksums and picture guide. An interactive launch and an authorized
 end-to-end media run remain separate checks.
 
 ## 9. Out of scope for the baseline
@@ -460,4 +471,3 @@ end-to-end media run remain separate checks.
 - `docs/architecture.md` describes component responsibilities and implementation structure.
 - `docs/troubleshooting.md` provides operational diagnostics.
 - The automated test suite verifies executable acceptance criteria.
-

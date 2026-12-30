@@ -4,7 +4,8 @@ param(
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\YT Downloader'),
     [switch]$NoLaunch,
     [switch]$NoShortcuts,
-    [switch]$ForcePortable
+    [switch]$ForcePortable,
+    [switch]$Prebuilt
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,7 +32,7 @@ function Set-AppLink([string]$Path, [string]$Target, [string]$Arguments) {
         $link.TargetPath = $Target
         $link.Arguments = $Arguments
         $link.WorkingDirectory = $env:LOCALAPPDATA
-        $link.IconLocation = "$slot\download.ico,0"
+        if (-not $Target.EndsWith('.pdf')) { $link.IconLocation = "$slot\download.ico,0" }
         $link.Save()
     } catch {
         Write-Warning "Could not update shortcut $Path. $($_.Exception.Message)"
@@ -57,21 +58,42 @@ try {
         throw 'Close YT Downloader before updating, then run the same command again.'
     }
 
-    Write-Host '[1/4] Checking Python, Node.js and media tools...'
-    $tools = Initialize-AppDependencies -Root (Join-Path $root 'tools') -ForcePortable:$ForcePortable
+    Write-Host '[1/4] Checking media tools...'
+    $tools = Initialize-AppDependencies -Root (Join-Path $root 'tools') -ForcePortable:$ForcePortable -MediaOnly:$Prebuilt
     $name = 'app-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
     $slot = Join-Path $root $name
-    $python = Join-Path $slot 'Scripts\python.exe'
-    $pythonw = Join-Path $slot 'Scripts\pythonw.exe'
     $verify = Join-Path $PSScriptRoot 'scripts\verify_install.py'
 
-    Write-Host '[2/4] Installing the app and its libraries. The first install may take a few minutes...'
+    Write-Host '[2/4] Installing the app...'
     try {
-        Invoke-SetupStep $tools.Python @('-I', '-m', 'venv', $slot)
-        Invoke-SetupStep $python @('-I', '-m', 'pip', '--disable-pip-version-check', 'install',
-            '--quiet', '--no-warn-script-location', '--only-binary=:all:', '--no-compile', $PSScriptRoot)
+        if ($Prebuilt) {
+            # Setup.exe ships a complete relocatable Python environment and Node.js.
+            $runtime = Join-Path $PSScriptRoot 'runtime'
+            if ([IO.Path]::GetPathRoot($runtime) -eq [IO.Path]::GetPathRoot($slot)) {
+                [IO.Directory]::Move($runtime, $slot)
+            } else {
+                Copy-Item -LiteralPath $runtime -Destination $slot -Recurse
+            }
+            $bin = $slot
+            $mediaDir = $tools
+            $nodeDir = Join-Path $slot 'node'
+            [IO.File]::WriteAllText("$slot\.prebuilt", 'v1')
+        } else {
+            Invoke-SetupStep $tools.Python @('-I', '-m', 'venv', $slot)
+            $bin = Join-Path $slot 'Scripts'
+            $mediaDir = $tools.MediaDir
+            $nodeDir = $tools.NodeDir
+            Invoke-SetupStep "$bin\python.exe" @('-I', '-m', 'pip', '--disable-pip-version-check',
+                '--no-input', 'install', '--quiet', '--no-warn-script-location',
+                '--only-binary=:all:', '--no-compile', $PSScriptRoot)
+        }
+        $python = Join-Path $bin 'python.exe'
+        $pythonw = Join-Path $bin 'pythonw.exe'
+        Copy-Item -LiteralPath "$PSScriptRoot\docs\start-here.pdf" -Destination $slot
+        Copy-Item -LiteralPath "$PSScriptRoot\scripts\Dependencies.ps1", "$PSScriptRoot\scripts\repair-tools.ps1" -Destination $slot
+        if (-not [IO.File]::Exists($pythonw)) { throw 'Missing Windows desktop runtime.' }
         Write-Host '[3/4] Verifying the desktop app and its dependencies...'
-        Invoke-SetupStep $python @('-I', $verify, $tools.MediaDir, $tools.NodeDir)
+        Invoke-SetupStep $python @('-I', $verify, $mediaDir, $nodeDir)
         Invoke-SetupStep $python @('-I', $verify)
     } catch {
         # This staging directory was created by this run, never the active installation.
@@ -89,6 +111,8 @@ try {
         $desktop = [Environment]::GetFolderPath('DesktopDirectory')
         Set-AppLink "$menu\YT Downloader.lnk" $pythonw '-I -m youtube_downloader.gui'
         Set-AppLink "$desktop\YT Downloader.lnk" $pythonw '-I -m youtube_downloader.gui'
+        Set-AppLink "$menu\YT Downloader - Start Here.lnk" "$slot\start-here.pdf" ''
+        Set-AppLink "$desktop\YT Downloader - Start Here.lnk" "$slot\start-here.pdf" ''
         Set-AppLink "$menu\Uninstall YT Downloader.lnk" "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" ('-NoProfile -ExecutionPolicy Bypass -File "' + $root + '\uninstall.ps1"')
     }
     [IO.File]::WriteAllText("$active.new", $name)
@@ -96,7 +120,8 @@ try {
     else { [IO.File]::Move("$active.new", $active) }
     if ($previous -and $previous -ne $name) {
         $old = Join-Path $root $previous
-        if ([IO.Path]::GetDirectoryName($old) -eq $root -and [IO.File]::Exists("$old\pyvenv.cfg") -and
+        if ([IO.Path]::GetDirectoryName($old) -eq $root -and
+            ([IO.File]::Exists("$old\pyvenv.cfg") -or [IO.File]::Exists("$old\.prebuilt")) -and
             -not ([IO.File]::GetAttributes($old) -band [IO.FileAttributes]::ReparsePoint)) {
             Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
         }

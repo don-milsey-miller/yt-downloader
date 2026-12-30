@@ -26,10 +26,13 @@ class Entry:
             title = str(record["source"]["title"] or title)
         except (OSError, KeyError, TypeError, ValueError):
             pass
+        kind = "MP4 + MP3" if result.video else "MP3"
+        if result.transcript:
+            kind += " + TXT"
         return cls(
             title,
             str(result.directory),
-            "Video + audio" if result.video else "MP3",
+            kind,
             datetime.now().strftime("%d %b %Y, %H:%M"),
         )
 

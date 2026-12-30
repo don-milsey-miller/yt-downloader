@@ -21,7 +21,8 @@ try {
     }
     $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'YT Downloader'
     $desktop = [Environment]::GetFolderPath('DesktopDirectory')
-    foreach ($link in "$menu\YT Downloader.lnk", "$desktop\YT Downloader.lnk", "$menu\Uninstall YT Downloader.lnk") {
+    foreach ($link in "$menu\YT Downloader.lnk", "$desktop\YT Downloader.lnk", "$menu\Uninstall YT Downloader.lnk",
+        "$menu\YT Downloader - Start Here.lnk", "$desktop\YT Downloader - Start Here.lnk") {
         if ([IO.File]::Exists($link)) {
             $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
             if ($shortcut.TargetPath.StartsWith("$root\", 'OrdinalIgnoreCase') -or

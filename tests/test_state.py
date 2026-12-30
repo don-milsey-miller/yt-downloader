@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from youtube_downloader.config import Settings
 from youtube_downloader.state import (
     JobPaths,
     JobState,
@@ -14,6 +15,21 @@ def test_invalid_queue_files_do_not_block_startup(tmp_path: Path) -> None:
     for data in (b"[]", b"null", b"\xff"):
         checkpoint.path.write_bytes(data)
         assert checkpoint.pending_urls() == []
+
+
+def test_resume_restores_formats_without_changing_other_preferences(tmp_path):
+    checkpoint = QueueCheckpoint(tmp_path / "queue.json")
+    original = Settings(audio_only=False, include_transcript=True)
+    checkpoint.start(["https://youtu.be/abc"], settings=original)
+    checkpoint.mark_paused()
+    current = Settings(output_dir=tmp_path)
+    resumed = QueueCheckpoint(checkpoint.path).resume_settings(current)
+    assert not resumed.audio_only and resumed.include_transcript
+    assert resumed.output_dir == tmp_path
+    checkpoint.path.write_text(
+        '{"schema_version":1,"urls":["https://youtu.be/abc"],"next_index":0}'
+    )
+    assert checkpoint.resume_settings(original) == original
 
 
 def test_queue_checkpoint_pauses_and_resumes_at_job_boundaries(tmp_path: Path) -> None:

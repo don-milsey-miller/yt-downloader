@@ -29,7 +29,7 @@ def test_history_uses_original_title_and_falls_back_if_metadata_is_unreadable(tm
     audio = Entry.from_result(result)
     assert audio.title == title and audio.kind == "MP3"
     full = Entry.from_result(replace(result, video=paths.video, transcript=paths.transcript))
-    assert full.kind == "Video + audio"
+    assert full.kind == "MP4 + MP3 + TXT"
     assert full.folder == str(paths.directory)
 
 

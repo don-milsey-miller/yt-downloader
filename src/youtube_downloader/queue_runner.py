@@ -62,7 +62,7 @@ class QueueRunner:
                 raise AppError("The saved queue has changed. Reopen the app to reload it.")
             self.checkpoint.mark_running()
         else:
-            self.checkpoint.start(urls)
+            self.checkpoint.start(urls, settings=self.settings)
         self.emit("ready", None)
 
         for url in urls:
@@ -77,7 +77,7 @@ class QueueRunner:
                 logger.exception("event=job_failed url=%s", sanitize_url(url))
                 self.emit("job_error", (url, str(exc)))
             else:
-                self.emit("job_success", result)
+                self.emit("job_partial" if result.transcript_error else "job_success", result)
 
             has_more = self.checkpoint.advance()
             if self._cancel.is_set():

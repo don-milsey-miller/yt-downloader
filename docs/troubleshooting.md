@@ -5,21 +5,21 @@ For help saving or finding a video, try the [picture guide](start-here.pdf) or
 
 ## Installation or update stopped
 
-Close YT Downloader, then rerun the [PowerShell setup command](../README.md#install-and-launch) as your regular
-Windows user. The same command installs, updates or repairs the app. If you downloaded a ZIP,
-extract the latest version first. Run this command in the folder containing `install.ps1`.
+Close YT Downloader. Download the [latest Setup.exe](https://github.com/don-milsey-miller/yt-downloader/releases/latest/download/Setup.exe)
+and double-click it in **Downloads**. Use the same Windows account that you use for the app.
+Running setup again repairs the app and keeps your downloads and settings.
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
-```
+If you installed from `main`, you can rerun the [PowerShell command](../README.md#install-from-main).
+For an extracted ZIP, follow the [ZIP instructions](install-from-github.md#install-from-a-zip).
 
 | Message or symptom | What to do |
 | --- | --- |
-| GitHub asks you to sign in | Close the old installer. Copy the [current command](../README.md#install-and-launch). Setup needs no password or code. |
+| GitHub asks you to sign in | Close the old installer and use [the new setup](../README.md#install-and-launch). Setup needs no password or code. |
+| Windows or a school policy blocks the installer | Leave protection on. Ask the person who manages the PC to review the download. |
 | PowerShell cannot download the setup script or app | Check your connection to `raw.githubusercontent.com` and `codeload.github.com`. You can also [install from a ZIP](install-from-github.md#install-from-a-zip). |
 | PowerShell cannot find `install.ps1` | Extract the ZIP and open the inner `yt-downloader` folder. Keep `scripts`, `src` and `pyproject.toml` with the installer. |
 | A download or SHA-256 check fails | Check your connection and retry with the latest setup files. Leave verification enabled. If the failure repeats, record the name of the failed component and the error. |
-| Setup asks for an empty directory | Keep existing files in place and choose an empty folder with `-InstallDir`. The default is `%LOCALAPPDATA%\Programs\YT Downloader`. |
+| The source installer asks for an empty directory | Keep existing files in place and choose an empty folder with `-InstallDir`. The default is `%LOCALAPPDATA%\Programs\YT Downloader`. |
 | The app is already running | Switch to the open window. Let the current job finish, or pause a multi-video queue and wait for **Paused** before closing it. |
 
 Setup opens the app. For later launches, choose **YT Downloader** in Start or on the desktop.
@@ -29,8 +29,8 @@ history, settings and queue stay in their usual locations.
 ## The sidebar shows “Check setup”
 
 Open **Diagnostics** and select **Check again**. It checks FFmpeg, FFprobe and Node.js.
-If a tool is missing, rerun setup. The installer can provide private copies, so these tools
-may work in the app even when PowerShell cannot find them.
+If a tool is missing, click **Get Setup.exe**. Close the app, then run **Setup.exe**
+from **Downloads** to repair the installation.
 
 If a system tool keeps failing, run the following from the extracted source folder to use
 the app's private tools.
@@ -54,7 +54,7 @@ Select the failed row in **Queue** to read the error. After the batch finishes, 
 **Retry failed** to process those links again. **Open** on each completed row opens its folder.
 
 - **HTTP 403** means the server refused the request. Check that you have permission to access
-  the video. If the video is available, close the app and rerun setup to refresh yt-dlp.
+  the video. If the video is available, check for a newer [release](https://github.com/don-milsey-miller/yt-downloader/releases).
 - **HTTP 429 or a bot challenge** means you should pause the queue and wait before retrying.
   In **Settings**, increase the delays, keep **Concurrent fragments** at 1 and select
   **Save settings**. The maximum download delay must be at least the minimum.
@@ -65,10 +65,19 @@ Select the failed row in **Queue** to read the error. After the batch finishes, 
 choose **Resume** to continue. **Cancel** stops active work as soon as the current operation
 allows. **Discard** removes a saved queue. Neither action deletes completed files.
 
-The default wait before each download is 10–20 seconds. The first transcript for a model
-requires a separate download. The app then transcribes locally on the CPU. Choose
-**Settings → Standard** for the smaller English model, or **Audio only** on **New download**
-when you only need an MP3.
+The app normally waits 10–20 seconds before each download. Longer videos take more time.
+For an MP3, choose **Music only** and leave **Include transcript** unchecked.
+
+## The transcript is slow or failed
+
+The first time you request a transcript, the app downloads speech tools and an English
+speech model. Keep the app open and stay connected. **Settings → Standard** uses the
+smaller model. The app saves those files for next time and transcribes on your computer.
+
+If you see **Transcript failed**, click **Open** beside the title in **Queue**.
+You can already play the MP3 or MP4. Check your connection and disk space before clicking
+**Retry failed**. This retries all failed links. To skip transcripts on future downloads,
+uncheck **Include transcript** on **New download**.
 
 ## Finding previous downloads
 

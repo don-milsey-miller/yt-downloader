@@ -3,7 +3,9 @@ function Initialize-AppDependencies {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$Root,
-        [switch]$ForcePortable
+        [switch]$ForcePortable,
+        [switch]$MediaOnly,
+        [switch]$SkipPython
     )
 
     $ErrorActionPreference = 'Stop'
@@ -110,6 +112,8 @@ function Initialize-AppDependencies {
     $resolved = @{}
     foreach ($tool in $tools) {
         $exe = [IO.Path]::GetFileName($tool.Exe)
+        if ($MediaOnly -and $exe -ne 'ffmpeg.exe') { continue }
+        if ($SkipPython -and $exe -eq 'python.exe') { continue }
         $destination = Join-Path $Root $tool.Folder
         $privateExe = Join-Path $destination $tool.Exe
         $candidates = @()
@@ -138,6 +142,7 @@ function Initialize-AppDependencies {
         }
         Write-Host "  $($tool.Name) ready at $($resolved[$exe])"
     }
+    if ($MediaOnly) { return [IO.Path]::GetDirectoryName($resolved['ffmpeg.exe']) }
     [pscustomobject]@{
         Python = $resolved['python.exe']
         MediaDir = [IO.Path]::GetDirectoryName($resolved['ffmpeg.exe'])

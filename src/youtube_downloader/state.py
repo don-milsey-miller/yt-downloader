@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .config import default_queue_path
+from .config import Settings, default_queue_path
 from .media import media_duration
 from .naming import directory_name, snake_case
 
@@ -101,15 +101,29 @@ class QueueCheckpoint:
             return None
         return data
 
-    def start(self, urls: list[str]) -> None:
-        self._save(
-            {
-                "schema_version": 1,
-                "status": "running",
-                "urls": list(urls),
-                "next_index": 0,
-                "updated_at": datetime.now(UTC).isoformat(),
-            }
+    def start(self, urls: list[str], *, settings: Settings | None = None) -> None:
+        data: dict[str, Any] = {
+            "schema_version": 2,
+            "status": "running",
+            "urls": list(urls),
+            "next_index": 0,
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+        if settings is not None:
+            data["audio_only"] = settings.audio_only
+            data["include_transcript"] = settings.include_transcript
+        self._save(data)
+
+    def resume_settings(self, settings: Settings) -> Settings:
+        """Resume the saved format even if New download has since been edited."""
+        data = self.load() or {}
+        if not all(isinstance(data.get(key), bool) for key in ("audio_only", "include_transcript")):
+            # Older checkpoints used the last saved desktop preferences.
+            return settings
+        return replace(
+            settings,
+            audio_only=data["audio_only"],
+            include_transcript=data["include_transcript"],
         )
 
     def request_pause(self) -> None:
