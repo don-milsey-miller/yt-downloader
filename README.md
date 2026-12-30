@@ -7,16 +7,17 @@ The app runs on your PC and supports single links, lists and channel imports.
 
 **Windows 11 x64 · Standard user · Internet required**
 
-Download this repository as a ZIP from **Code → Download ZIP** and extract it.
+**[Copy the all-in-one PowerShell command for a new PC](docs/install-from-github.md#new-windows-11-pc)**
+to install directly from GitHub. It works from any folder. Because the repository is private,
+GitHub may ask you to sign in.
+
+**Already have the source?** If you downloaded a ZIP from **Code → Download ZIP**, extract it.
 Open the folder containing `install.ps1`, right-click a blank area and choose **Open in Terminal**.
 Paste this single command into PowerShell.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
-
-**Starting without a checkout or ZIP?** [Copy the one-command GitHub installer](docs/install-from-github.md).
-Because the repository is private, you may need to sign in with a GitHub account that has access.
 
 Setup finds or installs Python 3.12, Node.js, FFmpeg and FFprobe, installs the app and its libraries,
 checks them, creates shortcuts and opens **YT Downloader**. The first install may take several

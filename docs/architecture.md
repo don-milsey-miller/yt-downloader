@@ -122,10 +122,10 @@ No proxy, cookie extraction, or external bypass mechanism is implemented.
 ## CI and releases
 
 [Windows CI](../.github/workflows/tests.yml) runs Ruff and pytest. In parallel, it creates
-a source ZIP from tracked files with `git archive` and computes its SHA-256 checksum. Two
-Windows jobs verify the archive, install private tools into a path containing spaces, check
-the installed version and entry points, then uninstall. They use Windows PowerShell 5.1 and
-PowerShell 7 with automatic launch and shortcuts disabled.
+a source ZIP from tracked files with `git archive` and computes its SHA-256 checksum.
+A separate Windows job verifies the archive, installs private tools using Windows PowerShell
+5.1 into a path containing spaces, checks the installed version and entry points, updates
+using PowerShell 7 and uninstalls. Automatic launch and shortcuts are disabled in CI.
 
 For a `v*` tag, [the release workflow](../.github/workflows/release.yml) calls the same checks.
 The tag must match `pyproject.toml`. Only the publish job gets write permission, and it
