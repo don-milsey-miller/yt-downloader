@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yt-downloader"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local Windows YouTube downloader, MP3 extractor, and English transcription tool."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "faster-whisper>=1.1.0,<2",
+  # faster-whisper 1.2.1 passes metadata_errors to av.open, removed in PyAV 19.
+  "av>=18.1.1,<19",
   "yt-dlp[default]>=2026.8.19",
+  "PySide6-Essentials>=6.8,<7",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +24,8 @@ dev = [
 
 [project.scripts]
 yt-downloader = "youtube_downloader.cli:main"
+
+[project.gui-scripts]
 yt-downloader-gui = "youtube_downloader.gui:main"
 
 [tool.setuptools.packages.find]

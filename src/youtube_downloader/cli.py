@@ -109,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
             user_agent=args.user_agent,
         )
         pipeline = Pipeline(settings, progress=_progress)
+        pipeline.preflight()
         results = []
         failures: list[tuple[str, str]] = []
         for url in urls:

@@ -84,7 +84,9 @@ class QueueCheckpoint:
     def load(self) -> dict[str, Any] | None:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError, TypeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        if not isinstance(data, dict):
             return None
         urls = data.get("urls")
         next_index = data.get("next_index")

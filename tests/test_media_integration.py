@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from faster_whisper.audio import decode_audio
 
 from youtube_downloader.media import create_mp3, ensure_mp4, media_duration
 
@@ -47,3 +48,5 @@ def test_ffmpeg_remux_and_audio_extraction(tmp_path: Path) -> None:
     assert not source.exists()
     assert media_duration(video) == pytest.approx(1.0, abs=0.15)
     assert media_duration(audio) == pytest.approx(1.0, abs=0.15)
+    # Exercise the actual speech decoder without a model download.
+    assert len(decode_audio(str(audio))) == pytest.approx(16000, rel=0.15)

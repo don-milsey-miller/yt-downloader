@@ -1,16 +1,12 @@
 # yt-downloader Product and Technical Specification
 
-**Product:** `yt-downloader`  
-**Specification version:** 1.0  
-**Application baseline:** 0.2.0  
-**Status:** Implemented baseline  
-**Last updated:** 2026-07-22
+Applies to YT Downloader 0.3.0 for Windows 11 x64.
 
 ## 1. Purpose
 
-`yt-downloader` is a local Windows application for downloading an authorized YouTube video,
-producing an MP4 video and MP3 audio file, and transcribing English speech to a plain-text file.
-It provides command-line and desktop interfaces backed by the same processing pipeline.
+YT Downloader processes authorized YouTube links locally. **Video + audio** produces an MP4,
+an MP3 and a plain-text English transcript. **Audio only** produces an MP3. Both modes save job
+metadata. The desktop app and command-line interface share the same processing pipeline.
 
 The application is intended for personal, local use. Users are responsible for ensuring they own
 or are authorized to download and process each video and for complying with YouTube's terms,
@@ -18,7 +14,7 @@ copyright, privacy requirements, and applicable law.
 
 ## 2. Goals
 
-The application MUST:
+The application MUST meet the following goals. Items 1–4 describe the default **Video + audio** mode.
 
 1. Download a single YouTube video at a preferred maximum resolution of 1080p.
 2. Guarantee an MP4 output, using the highest available quality when no suitable 1080p-or-lower
@@ -31,111 +27,98 @@ The application MUST:
 8. Run as a standard Windows user without administrator privileges.
 9. Provide persistent, privacy-conscious diagnostic logs.
 10. Expose equivalent processing behavior through a CLI and desktop GUI.
+11. Install and launch with one PowerShell command. Repeating the command with updated source
+    MUST update the app without deleting user data.
+12. Support MP3-only jobs without downloading a video stream or loading a transcription model.
 
 ## 3. Supported environment
 
 ### 3.1 Operating environment
 
-- Windows 11, 64-bit, is the supported operating system.
-- Python 3.11 or newer is required; Python 3.12 is the tested development version.
-- `ffmpeg` and `ffprobe` MUST be available on `PATH`.
-- A JavaScript runtime supported by yt-dlp MUST be available; Node.js is the tested runtime.
-- Internet access is required for YouTube operations and the first Whisper model download.
+- Windows 11 x64 with Windows PowerShell 5.1 or PowerShell 7.
+- Internet access for setup, YouTube requests and the first download of each transcription model.
+- The installer provisions Python 3.12 x64, Node.js, FFmpeg and FFprobe. The Python package
+  requires Python 3.11 or later for manual development environments.
+- Retrieving the source from the private repository requires a GitHub account with read access.
 
 ### 3.2 Target workstation defaults
 
-The baseline workstation uses an AMD CPU and integrated AMD graphics. Transcription therefore
-defaults to CPU execution with INT8 quantization and MUST NOT require NVIDIA CUDA.
+Transcription defaults to CPU execution with INT8 quantization and MUST NOT require NVIDIA CUDA.
 
 ### 3.3 Python dependencies
 
 - `yt-dlp[default]` performs metadata extraction and media download.
 - `faster-whisper` performs local speech-to-text inference.
-- Tkinter provides the desktop interface and is expected to be included with Windows Python.
+- Qt for Python (`PySide6-Essentials`) provides the desktop interface.
+
+### 3.4 Installation, update and removal
+
+The [setup command](README.md) MUST work under a standard user account. Users with an
+extracted source ZIP can run the installer directly from its folder.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+By default, setup MUST install under `%LOCALAPPDATA%\Programs\YT Downloader`, create desktop
+and Start menu shortcuts, and open the app. Setup MUST reuse compatible tools or verify the
+SHA-256 digests of private runtime downloads before extraction. It MUST leave the system and
+user `PATH` unchanged.
+
+Updates MUST verify the new environment before activating it. **Uninstall YT Downloader**
+MUST remove the installed app and its shortcuts while preserving downloads, settings,
+history, queued work and logs stored outside the install directory.
 
 ## 4. Functional requirements
 
 ### FR-1: Input collection
 
-The CLI MUST accept:
+The CLI MUST accept one or more positional YouTube URLs, a UTF-8 text file with an optional
+BOM through `--url-file`, or both in one invocation.
 
-- One positional YouTube URL.
-- Multiple positional YouTube URLs.
-- A UTF-8 or UTF-8-with-BOM text file through `--url-file`.
-- Positional URLs and a URL file in the same invocation.
-
-The GUI MUST accept:
-
-- One URL per line in its URL editor.
-- URLs imported from a `.txt` file.
+The GUI MUST accept one URL per line, imports from a `.txt` file and profile or channel
+addresses through **Add channel**. This lookup MUST add published video links to the editor
+without starting downloads.
 
 URL-file parsing MUST ignore blank lines and lines whose first non-whitespace character is `#`.
 Duplicate URL strings MUST be removed while preserving their first-seen order.
 
 ### FR-2: URL validation
 
-Inputs MUST use HTTP or HTTPS and MUST resolve to one of these hosts:
-
-- `youtube.com`
-- `www.youtube.com`
-- `m.youtube.com`
-- `music.youtube.com`
-- `youtu.be`
-- `www.youtu.be`
+Video links MUST use HTTP or HTTPS on `youtube.com`, `www.youtube.com`, `m.youtube.com`,
+`music.youtube.com`, `youtu.be` or `www.youtu.be`.
 
 The URL path MUST identify content. Root-only URLs MUST be rejected. Playlists MUST be disabled so
 one accepted input produces no more than one job directory.
 
 ### FR-3: Output location and permissions
 
-The default output root MUST be:
-
-```text
-%USERPROFILE%\Videos\yt_downloader
-```
-
-The user MUST be able to select another output root in both interfaces. Before making network
-requests, the pipeline MUST create the selected root if needed and verify that it is writable. A
-failure MUST advise the user to select a folder under their user profile and MUST NOT recommend
-administrator elevation.
+Both interfaces MUST default to `%USERPROFILE%\Videos\yt_downloader` and support choosing
+another folder. Before the first job, the pipeline MUST check FFmpeg, FFprobe and Node.js,
+create the output root if needed and verify that it is writable. A setup failure MUST stop
+the batch without advancing or replacing a saved queue. An output failure MUST suggest a
+writable user folder.
 
 ### FR-4: Metadata retrieval
 
-Before downloading media, the application MUST retrieve metadata for exactly one video. At a
-minimum, job metadata SHOULD retain:
-
-- Original source URL
-- YouTube video ID
-- Title
-- Uploader
-- Duration
-- Upload date
+Before downloading media, the application MUST retrieve metadata for exactly one video. Job
+metadata SHOULD retain the original URL, YouTube video ID, title, uploader, duration and upload
+date.
 
 Metadata failures MUST prevent later stages for that URL but MUST NOT prevent other URLs in the
 same batch from running.
 
 ### FR-5: Directory and file naming
 
-The job directory MUST use this shape:
+The job directory MUST follow `<snake_case_title>_<url_fingerprint>`. The fingerprint is
+the first eight lowercase hexadecimal characters of the SHA-256 hash of the trimmed URL.
 
-```text
-<snake_case_title>_<url_fingerprint>
-```
+The title stem MUST use Unicode NFKC normalization and case folding, keeping letters, numbers
+and combining marks. Other character runs become one underscore. The stem MUST trim leading
+and trailing underscores, spaces and periods, fit within 80 characters, avoid reserved device
+names such as `con` and `lpt1`, and fall back to `video` if empty.
 
-The URL fingerprint MUST be the first eight lowercase hexadecimal characters of the SHA-256 hash
-of the submitted URL string.
-
-The title stem MUST:
-
-- Apply Unicode NFKC normalization and case folding.
-- Retain Unicode letters, numbers, and combining marks.
-- Convert other character runs to one underscore.
-- Remove leading and trailing underscores, spaces, and periods.
-- Be limited to 80 characters.
-- Avoid Windows reserved device names such as `con`, `nul`, `com1`, and `lpt1`.
-- Fall back to `video` when no usable characters remain.
-
-Each job directory MUST contain:
+A complete **Video + audio** job MUST produce the following files.
 
 ```text
 <stem>_video.mp4
@@ -144,9 +127,12 @@ Each job directory MUST contain:
 <stem>_metadata.json
 ```
 
+**Audio only** writes the MP3 and metadata. It MUST leave previously completed video and
+transcript files intact.
+
 ### FR-6: Video selection and download
 
-The downloader MUST try formats in this order:
+The downloader MUST use the first available format in the list.
 
 1. MP4 video at or below 1080p plus M4A audio.
 2. Combined MP4 at or below 1080p.
@@ -154,13 +140,10 @@ The downloader MUST try formats in this order:
 4. Best combined stream at or below 1080p.
 5. Best available separate or combined streams without a height restriction.
 
-The downloader MUST:
-
-- Continue partial yt-dlp downloads where supported.
-- Retry downloads and fragments up to five times.
-- Permit up to four concurrent fragment downloads.
-- Regenerate an invalid final output while preserving healthy completed output.
-- Report progress through the active interface.
+The downloader MUST continue supported partial downloads and retry downloads and fragments
+up to five times. It MUST allow 1–8 concurrent fragments. Defaults are one fragment,
+0.75 seconds between extraction requests and a randomized 10–20 second wait before each
+download. It MUST report progress and preserve healthy outputs while replacing invalid ones.
 
 ### FR-7: MP4 guarantee
 
@@ -172,19 +155,19 @@ An MP4 MUST be considered valid only when it is nonempty and FFprobe returns a p
 
 ### FR-8: MP3 extraction
 
-FFmpeg MUST derive the MP3 from the completed MP4 using `libmp3lame` variable quality setting 2.
-The application MUST write to a temporary MP3 and atomically replace the final path only after
-FFprobe validates it.
+In **Video + audio**, FFmpeg MUST derive the MP3 from the completed MP4 using `libmp3lame`
+variable quality setting 2. The application MUST write to a temporary MP3 and atomically
+replace the final path only after FFprobe validates it.
 
-The MP3 MUST be considered valid only when:
+In **Audio only**, yt-dlp MUST select the best audio-only stream and use FFmpeg to convert it
+to MP3. Reuse checks MUST compare its duration with the source duration when available.
 
-- It is nonempty and probeable.
-- Its duration differs from the MP4 by no more than the greater of two seconds or 1% of the video
-  duration.
+An MP3 MUST be nonempty and probeable. When the reference duration is available, the
+difference MUST be at most the greater of two seconds or 1% of that duration.
 
 ### FR-9: English transcription
 
-The default transcription configuration MUST be:
+The application MUST use these defaults for English transcription.
 
 | Setting | Default |
 | --- | --- |
@@ -200,20 +183,16 @@ The default transcription configuration MUST be:
 `medium.en` MUST be available as an optional model in both interfaces. The model MUST load lazily
 and be reused for all URLs processed by the same pipeline instance.
 
-The transcript MUST:
-
-- Be plain UTF-8 text.
-- Contain no timestamps or subtitle markup.
-- Combine segments into readable paragraphs targeted at approximately 600 characters.
-- Be written through a temporary file and atomically moved to its final path.
-- End with a newline.
+The transcript MUST use plain UTF-8 text without timestamps or subtitle markup and end with
+a newline. The application MUST group segments into paragraphs of about 600 characters and
+write to a temporary file before moving it atomically to the final path.
 
 An empty transcription MUST be treated as a failed transcript stage.
 
 ### FR-10: Resume and skip behavior
 
-Each job MUST track `video`, `audio`, and `transcript` stages. Before running a stage, the
-application MUST validate the existing artifact rather than trusting metadata alone.
+Each job MUST track `video`, `audio`, and `transcript` stages. **Audio only** runs the audio
+stage alone. Before skipping any stage, the application MUST validate the existing artifact.
 
 - A valid MP4 MUST skip the video stage.
 - A valid duration-matched MP3 MUST skip the audio stage.
@@ -226,97 +205,92 @@ application MUST validate the existing artifact rather than trusting metadata al
 ### FR-11: Job metadata
 
 The metadata document MUST be UTF-8 JSON and MUST use schema version 1. It MUST include source
-metadata, output filenames, and a `stages` object. A completed stage record MUST include:
-
-- `complete: true`
-- UTC completion timestamp
-- Stage-specific details such as duration, language, or model
+metadata, mode (`full` or `audio_only`), output filenames and a `stages` object. A completed
+stage record MUST include `complete: true`, a UTC completion timestamp and stage-specific
+details such as duration, language or model.
 
 Metadata writes MUST use a temporary JSON file followed by atomic replacement. Existing metadata
 MUST be reused only when its source URL equals the current job URL.
 
 ### FR-12: Batch isolation
 
-When multiple URLs are supplied, a failure for one valid input MUST be reported and processing MUST
-continue with the remaining URLs. A shared Whisper model SHOULD be reused across jobs. Results MUST
-identify each output directory and any skipped stages.
+After shared checks pass, a handled failure for one URL MUST be reported and processing MUST
+continue with remaining URLs. Successful results MUST identify their output directories and
+skipped stages. A mixed batch MUST retain the failed rows and offer **Retry failed** after
+the queue finishes.
 
 ### FR-13: Cancellation
 
-The GUI MUST expose a Cancel action. Cancellation MUST be checked:
-
-- Between stages.
-- During yt-dlp progress callbacks.
-- During Whisper segment iteration.
+The GUI MUST offer **Cancel**. The worker MUST check for cancellation between stages,
+during yt-dlp progress callbacks and during Whisper segment iteration.
 
 An FFmpeg subprocess already in progress MAY finish before cancellation takes effect. Cancellation
 MUST NOT mark an incomplete stage as complete.
 
+**Pause** MUST let the current job finish and save any remaining URLs. **Resume** MUST work
+after restarting the app. **Cancel** during active processing and **Discard** on a saved
+queue MUST clear the remaining work without removing completed files.
+
 ### FR-14: Command-line interface
 
-The installed command MUST be `yt-downloader` and MUST support:
+The installed command MUST support the following options.
 
 ```text
 yt-downloader [URL ...]
   --url-file PATH
   --output-dir PATH
+  --audio-only
   --model {small.en,medium.en}
+  --request-delay SECONDS
+  --min-download-delay SECONDS
+  --max-download-delay SECONDS
+  --concurrent-fragments 1-8
+  --user-agent TEXT
   --gui
   --version
 ```
 
-The CLI MUST print progress and a completion summary. Exit codes MUST be:
+The CLI MUST print progress, summarize completed batches and return the appropriate exit code.
 
 - `0` when all requested jobs complete successfully.
 - `1` for validation, dependency, output, download, conversion, transcription, or partial-batch
   failure.
+- `2` for missing input or invalid command-line syntax.
 - `130` for cancellation.
 
 On processing failures, the CLI MUST print the diagnostic log path.
 
 ### FR-15: Desktop interface
 
-The installed GUI command MUST be `yt-downloader-gui`. The GUI MUST provide:
+The installed GUI entry point MUST be `yt-downloader-gui`. The desktop interface MUST provide
+five pages.
 
-- Multiline URL input.
-- URL-file import and input clearing.
-- Output-directory selection.
-- `small.en` and `medium.en` model selection.
-- Start and Cancel actions.
-- Determinate or indeterminate progress as appropriate.
-- A scrollable Activity view.
-- An action to open the most recent output directory.
-- An action to open the diagnostic-log directory.
-- An action to export the active log.
+| Page | Required behavior |
+| --- | --- |
+| New download | Paste, import, add channel links or clear input. Choose a format and destination, then start. |
+| Queue | Show the current stage and progress, per-job status, error details, output folders and controls for pending or failed work. |
+| History | Show up to 200 recent successful desktop jobs, keeping the latest entry per output folder. Clearing history MUST preserve media. |
+| Settings | Save the English model, request pacing, concurrent fragments and optional browser User-Agent for future downloads. |
+| Diagnostics | Check dependencies, show session activity, open the log folder and export the active log. |
 
-The processing pipeline MUST run on a worker thread. Tkinter widgets MUST only be updated on the
-main thread through queued events.
+The GUI MUST open **Queue** if pending links exist and **New download** otherwise. It MUST
+check the media tools and Node.js on startup. The pipeline MUST run on a worker thread.
+Only the main thread may update Qt widgets.
 
 ### FR-16: Diagnostic logging
 
-Persistent logs MUST be stored at:
+The UTF-8 log at `%LOCALAPPDATA%\yt_downloader\logs\yt_downloader.log` MUST rotate at
+5 MiB and retain five backups. Entries MUST include timestamps, severity, logger name and
+structured event fields.
 
-```text
-%LOCALAPPDATA%\yt_downloader\logs\yt_downloader.log
-```
-
-The active log MUST:
-
-- Use UTF-8.
-- Rotate at 5 MiB.
-- Retain five backup files.
-- Include timestamps, severity, logger name, and structured event fields.
-- Record application version, process ID, Python version, operating-system information, and log
-  path at startup.
-- Record job and stage starts, completions, skips, and elapsed time.
-- Record yt-dlp warnings and errors.
-- Record FFmpeg operations and error-output tails.
-- Record model loading and transcription progress.
-- Record expected failures and unexpected exception tracebacks.
+Startup logs MUST record application and Python versions, process ID, operating system and
+log path. Processing logs MUST record job and stage starts, completions, skips, elapsed time,
+yt-dlp warnings and errors, FFmpeg operations and error tails, model loading, transcription
+progress, expected failures and unexpected exception tracebacks.
 
 Logged YouTube URLs MUST remove fragments and all query parameters other than the `v` video ID.
 URLs embedded in yt-dlp messages MUST receive the same sanitization. Logs MAY contain local paths
-and video IDs; documentation MUST warn users to review logs before sharing them.
+and video IDs. Documentation MUST warn users to review logs before sharing them.
 
 ## 5. Nonfunctional requirements
 
@@ -358,22 +332,27 @@ usable after the GUI closes and MUST be exportable without stopping the applicat
 
 ## 6. Data layout
 
-Example:
+The desktop app stores `settings.json`, `queue.json`, `history.json` and the `logs` directory
+under `%LOCALAPPDATA%\yt_downloader`. The queue file exists while jobs are pending. History
+records the title, format, local completion time and output folder.
+
+A **Video + audio** job uses a separate folder for each link.
 
 ```text
 %USERPROFILE%\Videos\yt_downloader\
-└── café_interview_91b37e2a\
+└── café_interview_d26a0caa\
     ├── café_interview_video.mp4
     ├── café_interview_audio.mp3
     ├── café_interview_transcript.txt
     └── café_interview_metadata.json
 ```
 
-Example metadata shape:
+The metadata records the source and completed stages for this example.
 
 ```json
 {
   "schema_version": 1,
+  "mode": "full",
   "source": {
     "url": "https://youtu.be/example",
     "video_id": "example",
@@ -411,10 +390,10 @@ Example metadata shape:
 
 ## 7. Error handling
 
-Expected application errors MUST use actionable messages for:
+Messages MUST explain how to handle each of these conditions.
 
 - Unsupported or malformed URLs.
-- Missing FFmpeg or FFprobe.
+- Missing FFmpeg, FFprobe or Node.js.
 - Unreadable URL files.
 - Unwritable output directories.
 - Metadata and download failures.
@@ -430,7 +409,7 @@ the main thread for display.
 
 ## 8. Verification and acceptance criteria
 
-A release is acceptable when all of the following are true:
+Each release must meet all acceptance criteria.
 
 1. Ruff reports no configured lint violations.
 2. The complete pytest suite passes on the target Windows environment.
@@ -449,12 +428,19 @@ A release is acceptable when all of the following are true:
 12. A representative authorized English video produces a valid 1080p MP4 when available, a valid
     duration-matched MP3, a nonempty plain-text transcript, and completed stage metadata.
 13. Rerunning the representative URL skips all three valid stages.
+14. Windows PowerShell 5.1 and PowerShell 7 install from the source ZIP into paths with
+    spaces, verify the installed version and entry points, then uninstall successfully.
+15. A shared prerequisite failure preserves the saved queue. A mixed batch reports both
+    outcomes, and a paused queue resumes with the remaining URLs.
+
+The [release workflow](.github/workflows/release.yml) MUST publish only a version-matched
+`v*` tag after the [automated checks](.github/workflows/tests.yml) pass. It publishes the
+tested Windows source ZIP and its SHA-256 checksum. An interactive launch and an authorized
+end-to-end media run remain separate checks.
 
 ## 9. Out of scope for the baseline
 
-The following are not baseline requirements:
-
-- Playlist or channel downloads.
+- Playlist downloads and automatic channel synchronization. **Add channel** is a one-time lookup.
 - Non-YouTube sites.
 - Private, members-only, paid, DRM-protected, or cookie-authenticated content.
 - Non-English transcription, language detection, or translation.
@@ -463,7 +449,7 @@ The following are not baseline requirements:
 - Cloud transcription APIs.
 - Native AMD GPU acceleration.
 - macOS or Linux support guarantees.
-- A packaged standalone Windows installer or signed executable.
+- A signed executable, MSI or offline bundle.
 - Automatic deletion of completed media.
 - Automatic upload, sharing, or synchronization of outputs.
 

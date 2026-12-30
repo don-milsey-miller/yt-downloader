@@ -1,105 +1,84 @@
-# Windows troubleshooting
+# Windows 11 troubleshooting
 
-## Finding diagnostic logs
+## Installation or update stopped
 
-Persistent logs are stored in:
-
-```text
-%LOCALAPPDATA%\yt_downloader\logs
-```
-
-Use **Open logs** in the GUI to open this folder or **Export log…** to copy the active log for
-review. The active file is `yt_downloader.log`; numbered files are older rotations. Logs include
-local paths and video identifiers, but YouTube tracking/query parameters are removed. Review a log
-before sharing it if local usernames or paths are sensitive.
-
-## Access is denied for the output directory
-
-The default output folder is `%USERPROFILE%\Videos\yt_downloader`, which is writable without
-administrator rights. Do not select protected locations such as `C:\Windows`, `C:\Program Files`,
-or their subdirectories. If an older running GUI shows `C:\Windows\System32\downloads`, close and
-restart it after updating the application, or use **Browse** to select a folder under your profile.
-
-## `ffmpeg` or `ffprobe` is missing
-
-Both executables must be on `PATH`. Open a new PowerShell window after changing `PATH`, then run:
+Close YT Downloader, then rerun the [PowerShell setup command](../README.md) as your regular
+Windows user. The same command installs, updates or repairs the app. If you downloaded a ZIP,
+extract the latest version first. Run this command in the folder containing `install.ps1`.
 
 ```powershell
-Get-Command ffmpeg
-Get-Command ffprobe
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-The Python package named `ffmpeg` is not a replacement for the executables.
+| Message or symptom | What to do |
+| --- | --- |
+| GitHub asks you to sign in or reports the repository is missing | Sign in with the account that can open the private repository. If prompted, follow the browser link and enter the one-time code there. |
+| PowerShell cannot find `install.ps1` | Extract the ZIP and open the inner `yt-downloader` folder. Keep `scripts`, `src` and `pyproject.toml` with the installer. |
+| A download or SHA-256 check fails | Check your connection and retry with the latest setup files. Leave verification enabled. If the failure repeats, record the name of the failed component and the error. |
+| Setup asks for an empty directory | Keep existing files in place and choose an empty folder with `-InstallDir`. The default is `%LOCALAPPDATA%\Programs\YT Downloader`. |
+| The app is already running | Switch to the open window. Let the current job finish, or pause a multi-video queue and wait for **Paused** before closing it. |
 
-## YouTube extraction suddenly fails
+Setup opens the app. For later launches, choose **YT Downloader** in Start or on the desktop.
+To remove the app, close it and choose **Uninstall YT Downloader** in Start. Your downloads,
+history, settings and queue stay in their usual locations.
 
-YouTube changes frequently. Update yt-dlp inside the virtual environment:
+## The sidebar shows “Check setup”
+
+Open **Diagnostics** and select **Check again**. It checks FFmpeg, FFprobe and Node.js.
+If a tool is missing, rerun setup. The installer can provide private copies, so these tools
+may work in the app even when PowerShell cannot find them.
+
+If a system tool keeps failing, run the following from the extracted source folder to use
+the app's private tools.
 
 ```powershell
-python -m pip install --upgrade "yt-dlp[default]"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -ForcePortable
 ```
 
-Also confirm that Node.js is available with `node --version`. The application explicitly passes the
-detected Node.js runtime to yt-dlp. If it is missing, install the current Node.js LTS release for
-your user account, open a new terminal, and restart the application. Administrator privileges are
-not required for a per-user installation. Do not submit cookies, passwords, or private account
-information in bug reports.
+## Downloads will not start
 
-## Metadata is read but the download fails with HTTP 403
+- **Check your links** appears when a line is invalid. Use one video link per line.
+  Choose **Add channel** for a channel address. Files for **Import file** must use UTF-8.
+- If the folder is unavailable or read-only, choose **New download → Change** and select
+  a writable folder. The default is `%USERPROFILE%\Videos\yt_downloader`.
+- A failed setup check leaves any saved queue in place. Fix the issue, then choose
+  **Queue → Resume** for that queue or return to **New download** for a new batch.
 
-A job that logs `event=metadata_complete` and then fails with
-`unable to download video data: HTTP Error 403: Forbidden` is almost always a yt-dlp release that
-has fallen behind YouTube's current extraction requirements. Only the media URLs are rejected, so
-titles and durations still resolve, and other videos may keep working — YouTube enforces this per
-video. Update yt-dlp inside the virtual environment and retry:
+## Some videos failed
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install --upgrade "yt-dlp[default]"
-```
+Select the failed row in **Queue** to read the error. After the batch finishes, use
+**Retry failed** to process those links again. **Open** on each completed row opens its folder.
 
-Raising the request or download delays does not help here; the request is refused, not throttled.
+- **HTTP 403** means the server refused the request. Check that you have permission to access
+  the video. If the video is available, close the app and rerun setup to refresh yt-dlp.
+- **HTTP 429 or a bot challenge** means you should pause the queue and wait before retrying.
+  In **Settings**, increase the delays, keep **Concurrent fragments** at 1 and select
+  **Save settings**. The maximum download delay must be at least the minimum.
 
-## YouTube reports HTTP 429 or asks to confirm you are not a bot
+## The queue is paused or taking a long time
 
-Stop or pause the queue and wait before retrying. Repeated immediate retries usually increase the
-rate-limit pressure. Open **File → Settings** in the GUI, increase the request delay and the
-minimum/maximum download delay, keep concurrent fragments at `1`, save, and retry later.
+**Pause** finishes the current video before saving the remaining links. Reopen the app and
+choose **Resume** to continue. **Cancel** stops active work as soon as the current operation
+allows. **Discard** removes a saved queue. Neither action deletes completed files.
 
-If YouTube accepts normal requests in your browser but yt-dlp still receives a challenge, enter the
-current User-Agent from that same browser. Update it when the browser updates. The application does
-not offer proxies or third-party bypass services. A persistent block or CAPTCHA must be resolved
-with YouTube; pacing reduces request pressure but cannot guarantee that a service will not rate
-limit an IP address.
+The default wait before each download is 10–20 seconds. The first transcript for a model
+requires a separate download. The app then transcribes locally on the CPU. Choose
+**Settings → Standard** for the smaller English model, or **Audio only** on **New download**
+when you only need an MP3.
 
-## A paused queue is waiting
+## Finding previous downloads
 
-The GUI changes **Pause** to **Resume** only after the active video finishes and the queue
-checkpoint is safely written. Closing the app after that point is safe. On the next launch, choose
-**Resume** to continue the remaining URLs. Choosing **Cancel** while work is active intentionally
-discards the saved queue.
+Choose **History → Open** beside a completed job. History lists up to 200 recent successful
+desktop downloads, keeping one entry per output folder. **Clear history** removes the list
+and leaves files on disk. CLI jobs are separate from this list.
 
-## The first transcription appears slow
+Reusing a job requires the same destination, title and URL. The app checks the files again
+and recreates missing or invalid stages. Changing the model regenerates the transcript while
+reusing valid media.
 
-The first run downloads the `small.en` model. Subsequent runs use the cached copy. Transcription on
-the supported AMD workstation uses CPU/INT8 inference; high CPU usage during this stage is expected.
+## Sharing a diagnostic log
 
-## A job is processed again
-
-The application intentionally regenerates an artifact if it is empty, cannot be probed, has a
-duration mismatch, or was transcribed with a different model. Inspect the job's `_metadata.json`
-file for recorded stage state.
-
-## PowerShell blocks virtual-environment activation
-
-You can run commands without activating the environment:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m pytest
-```
-
-## Filename behavior
-
-Unicode letters are retained. Punctuation and whitespace become underscores. Windows device names,
-trailing periods, and trailing spaces are avoided. Very long titles are shortened to keep output
-paths manageable.
+Open **Diagnostics → Export log** to copy the current log. **Open logs** takes you to
+`%LOCALAPPDATA%\yt_downloader\logs`. The active file is `yt_downloader.log`. Numbered files
+contain older messages. Review paths, usernames and video identifiers before sharing a log.
+Keep passwords, sign-in codes and tokens private.
