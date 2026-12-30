@@ -1,8 +1,11 @@
 # Windows 11 troubleshooting
 
+For help saving or finding a video, try the [picture guide](start-here.pdf) or
+[quick fixes](../README.md#if-you-get-stuck) first. The setup steps below are for grown-ups.
+
 ## Installation or update stopped
 
-Close YT Downloader, then rerun the [PowerShell setup command](../README.md) as your regular
+Close YT Downloader, then rerun the [PowerShell setup command](../README.md#install-and-launch) as your regular
 Windows user. The same command installs, updates or repairs the app. If you downloaded a ZIP,
 extract the latest version first. Run this command in the folder containing `install.ps1`.
 

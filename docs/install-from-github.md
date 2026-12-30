@@ -2,13 +2,19 @@
 
 ## New Windows 11 PC
 
-Open **PowerShell** and use the copy button on the code block below. Paste once and press Enter.
-This is a single command that runs from any folder. It includes the setup steps so you can read
-them before running it. No Git, GitHub CLI or manual file download is required.
+**Already see YT Downloader on the desktop?** [Start with the picture guide](start-here.pdf).
 
-If you see a GitHub sign-in prompt, use the link and code displayed in the terminal with an
-account that can read the repository. The command uses the GitHub CLI credential store.
-The command installs the latest code from `main`. Close the app and rerun it to update.
+**For grown-ups** — This one command installs the latest version from `main` and opens the app.
+It keeps your GitHub sign-in on this Windows account. For a child’s separate account, use the
+[ZIP instructions](../README.md#install-and-launch).
+
+1. Press the **Windows** key, type **PowerShell** and open **Windows PowerShell**.
+2. Back on this page, click the **Copy** button at the top right of the code box below. It copies the whole command.
+3. Click inside PowerShell, press **Ctrl+V**, then **Enter**. You can run it from any folder.
+4. If GitHub asks you to sign in, follow the link in PowerShell and enter the code it shows. Use an account with access to this repository.
+5. Leave PowerShell open until **YT Downloader** starts. This can take a few minutes. Next time, double-click **YT Downloader** on the desktop.
+
+To update later, close YT Downloader and run this same command again.
 
 ```powershell
 & {
