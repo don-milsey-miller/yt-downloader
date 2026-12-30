@@ -26,7 +26,13 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[dev]"
       - run: python -m ruff check .
-      - run: python -m pytest
+      - name: Run the full suite with FFmpeg and Node.js
+        shell: pwsh
+        run: |
+          . .\scripts\Dependencies.ps1
+          $tools = Initialize-AppDependencies -Root (Join-Path $env:RUNNER_TEMP 'Test tools')
+          $env:Path = "$($tools.MediaDir);$($tools.NodeDir);$env:Path"
+          python -m pytest -ra
 
   package:
     runs-on: ubuntu-latest
