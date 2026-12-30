@@ -3,6 +3,8 @@
 import os
 import sys
 import sysconfig
+import wave
+from io import BytesIO
 from pathlib import Path
 
 
@@ -24,9 +26,9 @@ def configure_paths(media_dir: str, node_dir: str) -> None:
 
 
 def verify() -> None:
-    import faster_whisper  # noqa: F401
     import onnxruntime  # noqa: F401
     import yt_dlp  # noqa: F401
+    from faster_whisper.audio import decode_audio
     from PySide6.QtWidgets import QApplication
 
     from youtube_downloader import __version__, gui
@@ -36,6 +38,14 @@ def verify() -> None:
 
     require_media_tools()
     detect_javascript_runtime()
+    # Test the actual Whisper/PyAV boundary without fetching a speech model or media.
+    sample = BytesIO()
+    with wave.open(sample, "wb") as recording:
+        recording.setparams((1, 2, 16000, 0, "NONE", ""))
+        recording.writeframes(bytes(3200))
+    sample.seek(0)
+    if len(decode_audio(sample)) != 1600:
+        raise RuntimeError("The speech decoder could not read the audio test.")
     app = QApplication(["YT Downloader", "-platform", "offscreen"])
     if not callable(gui.main) or not icon("brand").pixmap(256).save(
         str(Path(sys.prefix) / "download.ico")

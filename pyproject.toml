@@ -10,6 +10,8 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "faster-whisper>=1.1.0,<2",
+  # faster-whisper 1.2.1 passes metadata_errors to av.open, removed in PyAV 19.
+  "av>=18.1.1,<19",
   "yt-dlp[default]>=2026.8.19",
   "PySide6-Essentials>=6.8,<7",
 ]
