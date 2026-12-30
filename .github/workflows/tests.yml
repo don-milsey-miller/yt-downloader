@@ -2,8 +2,7 @@ name: tests
 
 on:
   push:
-    branches: ["**"]
-    tags-ignore: ["v*"] # The release workflow calls these same checks for version tags.
+    branches: ["**"] # Version tags run this workflow through release.yml.
   pull_request:
   workflow_call:
 
@@ -60,16 +59,12 @@ jobs:
   install:
     needs: package
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [powershell, pwsh]
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-source
       - name: Install, verify and uninstall from paths with spaces
-        shell: ${{ matrix.shell }}
+        shell: powershell
         env:
           VERSION: ${{ needs.package.outputs.version }}
         run: |
@@ -95,6 +90,12 @@ jobs:
           if ($LASTEXITCODE) { throw 'Installed CLI failed.' }
           if (-not (Test-Path -LiteralPath "$bin\yt-downloader-gui.exe" -PathType Leaf)) {
               throw 'Desktop entry point missing.'
+          }
+          # Exercise the same install as a PowerShell 7 update, with existing tools cached.
+          pwsh.exe -NoProfile -File "$source\yt-downloader\install.ps1" -InstallDir $installDir -ForcePortable -NoShortcuts -NoLaunch
+          if ($LASTEXITCODE) { throw 'Update failed.' }
+          if ((Get-Content -LiteralPath "$installDir\active.txt" -Raw).Trim() -eq $slot) {
+              throw 'Update did not switch to the verified environment.'
           }
           & "$installDir\uninstall.ps1" -Force
           if ($LASTEXITCODE -or (Test-Path -LiteralPath $installDir)) {
