@@ -1,6 +1,6 @@
 # YT Downloader for Windows 11
 
-**[Open the one-page picture guide](docs/start-here.pdf)** · [Grown-ups, set up the app here](#install-and-launch)
+**[Open the one-page picture guide](docs/start-here.pdf)** · [Install with one PowerShell command](#install-and-launch)
 
 ## Your first download
 
@@ -39,31 +39,23 @@ Pick one YouTube video you made or have permission to save.
 
 **For grown-ups · One-time setup · Windows 11 x64 · Internet required**
 
-Install the app in the Windows account your child will use. Once it opens, they can use the
-desktop shortcut without PowerShell or a GitHub sign-in. Save the
-[picture guide](docs/start-here.pdf) on that desktop or print a copy for them.
+Use the Windows account that will run the app. No GitHub account or administrator access is needed.
 
-**On your own account**, [copy the one PowerShell command](docs/install-from-github.md#new-windows-11-pc)
-to install the latest version from `main`. This private repository may ask you to sign in to GitHub.
-
-**For a separate child account**, download the Windows ZIP from
-[Releases](https://github.com/don-milsey-miller/yt-downloader/releases) using your own account.
-Transfer the ZIP and the guide to the child’s account. This keeps your GitHub sign-in on your account.
-
-1. In the child’s Windows account, right-click the ZIP and choose **Extract All**, then **Extract**.
-2. Open the folder containing `install.ps1`. Right-click a blank spot and choose **Open in Terminal**.
-3. Paste this command into PowerShell and press **Enter**. Wait for **YT Downloader** to open.
+1. Press the **Windows** key, type **PowerShell** and open **Windows PowerShell**.
+2. Copy the whole line below. Click in PowerShell, press **Ctrl+V**, then **Enter**.
+3. Wait for **YT Downloader** to open. The first install can take a few minutes.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/don-milsey-miller/yt-downloader/main/scripts/bootstrap.ps1)))
 ```
 
-Setup finds or installs Python 3.12, Node.js, FFmpeg and FFprobe, installs the app and its libraries,
-checks them, creates shortcuts and opens **YT Downloader**. The first install may take several
-minutes. No administrator prompt, manual PATH edits or Python environment activation are needed.
-The execution policy option applies only to this PowerShell process.
+**Next time**, double-click **YT Downloader** on the desktop. Save the
+[picture guide](docs/start-here.pdf) there or print a copy for your child.
 
-[Back to the six steps](#your-first-download) · [Help with setup](docs/troubleshooting.md)
+The command runs this repository’s [setup script](scripts/bootstrap.ps1) from `main`.
+To update, close the app and run the same command again.
+
+[Back to the six steps](#your-first-download) · [Install from a ZIP](docs/install-from-github.md#install-from-a-zip) · [Help with setup](docs/troubleshooting.md)
 
 <details>
 <summary>More about formats, folders and downloading several videos</summary>
@@ -94,10 +86,10 @@ Transcription runs on the CPU. **Audio only** skips the model download and trans
 
 ## Update, repair or uninstall
 
-- **Update** by closing the app and rerunning the GitHub installer, or running the setup command
-  from the latest extracted ZIP. Rerunning an older ZIP reinstalls its version and refreshes libraries.
-- **Repair** by rerunning setup. Add `-ForcePortable` to use private copies of the tools even if
-  Windows already has them.
+- **Update** by closing the app and rerunning the [one-line installer](#install-and-launch).
+  Rerunning an older ZIP reinstalls its version and refreshes libraries.
+- **Repair** by rerunning setup. With the [ZIP installer](docs/install-from-github.md#install-from-a-zip),
+  add `-ForcePortable` to use private copies of the tools even if Windows already has them.
 - **Remove** the app with **Uninstall YT Downloader** in Start. Downloads, model cache and user
   data are kept. Preferences, history, queue and logs live under `%LOCALAPPDATA%\yt_downloader`.
 

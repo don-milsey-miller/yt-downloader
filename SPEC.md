@@ -39,7 +39,7 @@ The application MUST meet the following goals. Items 1–4 describe the default 
 - Internet access for setup, YouTube requests and the first download of each transcription model.
 - The installer provisions Python 3.12 x64, Node.js, FFmpeg and FFprobe. The Python package
   requires Python 3.11 or later for manual development environments.
-- Retrieving the source from the private repository requires a GitHub account with read access.
+- The public installer MUST pull from `main` without a GitHub account, token, Git or GitHub CLI.
 
 ### 3.2 Target workstation defaults
 
@@ -53,7 +53,7 @@ Transcription defaults to CPU execution with INT8 quantization and MUST NOT requ
 
 ### 3.4 Installation, update and removal
 
-The [setup command](README.md) MUST work under a standard user account. Users with an
+The [setup command](README.md#install-and-launch) MUST work under a standard user account. Users with an
 extracted source ZIP can run the installer directly from its folder.
 
 ```powershell

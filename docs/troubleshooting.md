@@ -15,7 +15,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 
 | Message or symptom | What to do |
 | --- | --- |
-| GitHub asks you to sign in or reports the repository is missing | Sign in with the account that can open the private repository. If prompted, follow the browser link and enter the one-time code there. |
+| GitHub asks you to sign in | Close the old installer. Copy the [current command](../README.md#install-and-launch). Setup needs no password or code. |
+| PowerShell cannot download the setup script or app | Check your connection to `raw.githubusercontent.com` and `codeload.github.com`. You can also [install from a ZIP](install-from-github.md#install-from-a-zip). |
 | PowerShell cannot find `install.ps1` | Extract the ZIP and open the inner `yt-downloader` folder. Keep `scripts`, `src` and `pyproject.toml` with the installer. |
 | A download or SHA-256 check fails | Check your connection and retry with the latest setup files. Leave verification enabled. If the failure repeats, record the name of the failed component and the error. |
 | Setup asks for an empty directory | Keep existing files in place and choose an empty folder with `-InstallDir`. The default is `%LOCALAPPDATA%\Programs\YT Downloader`. |

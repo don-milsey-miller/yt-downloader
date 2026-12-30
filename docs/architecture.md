@@ -12,10 +12,11 @@ CLI ─────────────────────────�
 
 ## Windows installation
 
-[Setup](../README.md) runs as the current user. For private repository access,
-`scripts/bootstrap.ps1` uses GitHub CLI, downloading a temporary verified copy if needed.
-It retrieves the selected revision and starts `install.ps1`. An extracted source ZIP can
-run `install.ps1` directly.
+[Setup](../README.md#install-and-launch) runs as the current user. PowerShell loads
+[`scripts/bootstrap.ps1`](../scripts/bootstrap.ps1) from the public `main` branch.
+The script uses Windows curl to download the `refs/heads/main` ZIP from GitHub over HTTPS
+without credentials. It extracts the archive into a temporary folder, runs `install.ps1`
+and removes that folder on exit. An extracted release ZIP can run `install.ps1` directly.
 
 1. The installer checks the installation marker and locks it during setup. The default
    directory is `%LOCALAPPDATA%\Programs\YT Downloader`.

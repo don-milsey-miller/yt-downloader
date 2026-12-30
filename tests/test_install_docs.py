@@ -1,21 +1,22 @@
 from pathlib import Path
 
+import pytest
 
-def test_pasteable_installer_matches_bootstrap():
-    """Keep the command users paste in sync with the reviewed script."""
-    root = Path(__file__).resolve().parents[1]
-    guide = (root / "docs/install-from-github.md").read_text(encoding="utf-8")
-    script = (root / "scripts/bootstrap.ps1").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "don-milsey-miller/yt-downloader"
+
+
+@pytest.mark.parametrize("path", ["README.md", "docs/install-from-github.md"])
+def test_first_command_runs_public_bootstrap_from_main(path):
+    guide = (ROOT / path).read_text(encoding="utf-8")
     command = guide.split("```powershell\n", 1)[1].split("\n```", 1)[0]
-    body = script[script.index("[CmdletBinding()]") :].strip()
-    assert command.splitlines() == ["& {", *body.splitlines(), "}"]
+    url = f"https://raw.githubusercontent.com/{REPO}/main/scripts/bootstrap.ps1"
+    assert command == f"& ([scriptblock]::Create((Invoke-RestMethod {url})))"
 
 
-def test_github_installers_follow_main():
-    root = Path(__file__).resolve().parents[1]
-    script = (root / "scripts/bootstrap.ps1").read_text(encoding="utf-8")
-    guide = (root / "docs/install-from-github.md").read_text(encoding="utf-8")
-    assert "[string]$Ref = 'main'" in script
-    assert 'repos/don-milsey-miller/yt-downloader/zipball/$Ref"' in script
-    assert "-Ref " not in guide
-    assert "--branch main;" in guide
+def test_bootstrap_downloads_main_without_github_login():
+    script = (ROOT / "scripts/bootstrap.ps1").read_text(encoding="utf-8")
+    assert "[string]$Ref = 'refs/heads/main'" in script
+    assert f'https://codeload.github.com/{REPO}/zip/$Ref"' in script
+    for credential in ("gh.exe", "auth login", "auth status", "gh_token", "github_token"):
+        assert credential not in script.lower()
