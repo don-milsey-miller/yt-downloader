@@ -101,6 +101,7 @@ def detect_javascript_runtime() -> dict[str, dict[str, str]]:
             capture_output=True,
             text=True,
             timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DependencyError(

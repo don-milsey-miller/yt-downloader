@@ -51,6 +51,7 @@ class Pipeline:
         self.settings = settings.normalized()
         self.progress = progress
         self.cancel_event = cancel_event or Event()
+        self._prepared = False
         self.downloader = Downloader(
             max_height=self.settings.max_height,
             request_delay_seconds=self.settings.request_delay_seconds,
@@ -73,14 +74,20 @@ class Pipeline:
         if self.cancel_event.is_set():
             raise ProcessingCancelled("Processing cancelled.")
 
+    def preflight(self) -> None:
+        """Check shared prerequisites once, before accepting jobs for this batch."""
+        if not self._prepared:
+            require_media_tools()
+            self.downloader.validate_dependencies()
+            self._prepare_output_root()
+            self._prepared = True
+
     def process(self, url: str) -> JobResult:
         url = validate_youtube_url(url)
         safe_url = sanitize_url(url)
         job_started = time.perf_counter()
         logger.info("event=job_start url=%s", safe_url)
-        require_media_tools()
-        self.downloader.validate_dependencies()
-        self._prepare_output_root()
+        self.preflight()
         self._check_cancelled()
 
         self._emit(url, "Reading video metadata", None)

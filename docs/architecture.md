@@ -1,42 +1,71 @@
 # Architecture
 
-## Design goals
-
-The application keeps user interfaces thin and puts all media behavior in one processing service.
-This prevents the CLI and GUI from developing different naming, quality, or resume behavior.
+YT Downloader 0.3.0 runs locally on Windows 11 x64. Both interfaces use one processing
+pipeline for naming, media selection, output validation and transcription.
 
 ```text
-CLI / Tkinter GUI
-        |
-        v
-     Pipeline
-   /     |      \
-yt-dlp  FFmpeg  faster-whisper
-   \     |      /
-    Job metadata
+Qt desktop app ── QueueRunner ──┐
+                                ├── Pipeline ── yt-dlp, FFmpeg, faster-whisper
+CLI ────────────────────────────┘       │
+                                 Per-job metadata
 ```
 
-## Components
+## Windows installation
+
+[Setup](../README.md) runs as the current user. For private repository access,
+`scripts/bootstrap.ps1` uses GitHub CLI, downloading a temporary verified copy if needed.
+It retrieves the selected revision and starts `install.ps1`. An extracted source ZIP can
+run `install.ps1` directly.
+
+1. The installer checks the installation marker and locks it during setup. The default
+   directory is `%LOCALAPPDATA%\Programs\YT Downloader`.
+2. `scripts/Dependencies.ps1` looks for compatible Python 3.12 x64, Node.js 22 or newer,
+   FFmpeg and FFprobe. It verifies pinned SHA-256 hashes before unpacking missing tools
+   under `tools`. The `-ForcePortable` option skips system copies.
+3. Setup builds a fresh virtual environment in an `app-*` directory.
+   `scripts/verify_install.py` configures the environment's process-local `PATH`, checks
+   dependencies and initializes Qt offscreen.
+4. After verification, setup creates shortcuts, switches `active.txt` to the new directory
+   and starts the app. Rerunning setup with updated source replaces the previous environment.
+   The installed `uninstall.ps1` removes the app, private tools and matching shortcuts.
+
+## Desktop app and user data
+
+`gui.py` coordinates the main window. A per-user `desktop.lock` prevents two desktop
+instances from writing the same queue. `pages.py` defines New download, Queue, History,
+Settings and Diagnostics. `widgets.py` and `appearance.py` provide shared Qt controls,
+icons and styling. The GUI uses Qt for Python (`PySide6-Essentials`).
+
+Application data lives under `%LOCALAPPDATA%\yt_downloader`, separate from the install.
+
+| Location | Owner | Contents |
+| --- | --- | --- |
+| `settings.json` | `config.py` | Destination, format, model, request pacing, fragment count and optional User-Agent |
+| `queue.json` | `state.py` | Submitted URLs, next job index, queue status and update time |
+| `history.json` | `history.py` | Up to 200 successful GUI jobs, newest first, one entry per output folder |
+| `logs` | `logging_config.py` | Rotating diagnostic logs with YouTube query parameters filtered |
+
+Clearing history removes only the index. Job metadata stays with the files in the chosen
+output directory. CLI jobs use command-line settings and do not enter desktop history.
+
+## Processing
 
 - `urls.py` collects, deduplicates, and validates YouTube URLs.
 - `naming.py` normalizes titles into Unicode-aware, Windows-safe snake case.
-- `downloader.py` retrieves metadata and selects 1080p-or-lower streams with a quality fallback.
-  Metadata is extracted without yt-dlp's own format selection and handed to the download stage, so
-  a job queries YouTube once rather than twice. Selecting formats twice would leave a stale media
-  URL on the result that YouTube answers with HTTP 403, so the download stage owns that choice.
+- `pipeline.py` checks FFmpeg, FFprobe, Node.js and output write access once per batch.
+- `downloader.py` retrieves metadata and hands it to the download stage for format selection.
+  yt-dlp can request fresh metadata if the original result has expired. Channel lookup
+  separately enumerates published links without fetching media.
 - `media.py` validates media, guarantees an MP4 container, and extracts MP3 audio.
 - `transcriber.py` lazily loads one Whisper model and writes UTF-8 paragraphs atomically.
-- `state.py` owns paths, metadata persistence, completed-artifact validation, and the GUI queue
-  checkpoint.
-- `config.py` validates and atomically persists user-editable request-pacing settings.
-- `pipeline.py` coordinates the stages and is the only service used by both interfaces.
+- `state.py` owns job paths, metadata persistence and completed-file validation.
 
-Audio-only mode takes a short path after metadata retrieval: yt-dlp selects the best audio stream,
-FFmpeg converts it directly to MP3, and the video and transcription stages are never entered.
+In **Audio only**, yt-dlp selects the best audio stream and FFmpeg converts it directly to
+MP3. This path skips video processing and model loading.
 
 ## Video format policy
 
-The selector tries these alternatives in order:
+The selector uses the first available format.
 
 1. Separate MP4 video at or below 1080p plus M4A audio.
 2. Combined MP4 at or below 1080p.
@@ -50,29 +79,29 @@ MP4 container.
 
 ## Resume model
 
-Each job has `video`, `audio`, and `transcript` stages. A stage is skipped only when its artifact is
-valid:
+The pipeline checks the output of each stage before deciding to skip it.
 
 - Video must be a nonempty, probeable MP4.
-- MP3 must be probeable and its duration must match the video within 1% or two seconds.
+- MP3 duration must match the video within the greater of 1% or two seconds. Audio-only
+  jobs compare against the source duration when available.
 - Transcript must be nonempty UTF-8 text and must have been made by the currently selected model.
 
 Metadata is written with a temporary file followed by an atomic replacement. Media and transcript
 outputs also use temporary or partial files where applicable, so interrupted work is not marked
 complete.
 
-The GUI also keeps a single queue checkpoint in the user's local application-data directory. It
-stores the validated URL list and the index of the next item. The index advances only after a job
-completes or records a handled failure. A pause request never interrupts a job; it changes the queue
-to `paused` at the next boundary. If the app exits unexpectedly, the current index is retained and
-resuming is safe because per-job artifact validation skips already completed stages.
+## Queue and threading
 
-## Threading
+The CLI runs synchronously. The GUI creates one `QueueRunner` per start or resume attempt.
+The worker checks prerequisites before writing a checkpoint. A failed check leaves an
+existing queue intact. Queued Qt signals deliver progress and per-job results to the main
+thread. A handled job error advances the checkpoint and the batch continues. An unexpected
+failure leaves the current job pending.
 
-The CLI runs synchronously. The GUI runs the pipeline on a worker thread and sends progress through
-a queue; Tk widgets are accessed only by the main thread. A shared cancellation event is checked
-between stages and during downloader/transcriber progress. A separate pause event is checked only
-between queue items.
+Pause takes effect between jobs. On resume, the worker checks that the pending URLs match
+the saved queue. Cancellation is checked between stages and during download or transcription
+progress. Completing or cancelling an active queue or discarding a paused queue removes its
+checkpoint. Per-job files remain available for later validation and reuse.
 
 ## Request pacing
 
@@ -89,4 +118,16 @@ No proxy, cookie extraction, or external bypass mechanism is implemented.
 - FFmpeg is invoked with argument arrays and subprocess output is captured.
 - Windows-invalid characters and reserved device names are removed from generated paths.
 - Playlists are disabled so each input URL maps to one job directory.
+
+## CI and releases
+
+[Windows CI](../.github/workflows/tests.yml) runs Ruff and pytest. In parallel, it creates
+a source ZIP from tracked files with `git archive` and computes its SHA-256 checksum. Two
+Windows jobs verify the archive, install private tools into a path containing spaces, check
+the installed version and entry points, then uninstall. They use Windows PowerShell 5.1 and
+PowerShell 7 with automatic launch and shortcuts disabled.
+
+For a `v*` tag, [the release workflow](../.github/workflows/release.yml) calls the same checks.
+The tag must match `pyproject.toml`. Only the publish job gets write permission, and it
+uploads the tested ZIP and checksum after the checks succeed.
 

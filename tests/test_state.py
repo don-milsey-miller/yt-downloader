@@ -9,6 +9,13 @@ from youtube_downloader.state import (
 )
 
 
+def test_invalid_queue_files_do_not_block_startup(tmp_path: Path) -> None:
+    checkpoint = QueueCheckpoint(tmp_path / "queue.json")
+    for data in (b"[]", b"null", b"\xff"):
+        checkpoint.path.write_bytes(data)
+        assert checkpoint.pending_urls() == []
+
+
 def test_queue_checkpoint_pauses_and_resumes_at_job_boundaries(tmp_path: Path) -> None:
     checkpoint = QueueCheckpoint(tmp_path / "queue.json")
     urls = ["https://youtu.be/one", "https://youtu.be/two", "https://youtu.be/three"]
